@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { TradeInput, MarketPosition } from "./types";
 import styles from "./secondary.module.css";
 import { ethers } from "ethers";
@@ -14,8 +14,21 @@ const CONFIG = {
   TARGET_CHAIN_ID: Number(process.env.NEXT_PUBLIC_TARGET_CHAIN_ID || 31337),
 };
 
+type TrancheAwarePosition = MarketPosition & {
+  reservedUnits?: number;
+  productId?: string | null;
+  productName?: string | null;
+  tokenAddress?: string | null;
+  product?: {
+    id?: string;
+    productName?: string;
+    tokenAddress?: string | null;
+    unitPrice?: number | null;
+  } | null;
+};
+
 interface Props {
-  position: MarketPosition & { reservedUnits?: number };
+  position: TrancheAwarePosition;
   tokenAddress: string;
   onClose: () => void;
   onSell: (trade: TradeInput) => void;
@@ -33,8 +46,20 @@ export default function SellPositionModal({
   const reserved = position.reservedUnits || 0;
   const available = position.quantity - reserved;
 
+  const resolvedProductId =
+    position.productId || position.product?.id || undefined;
+  const resolvedTrancheName =
+    position.productName || position.product?.productName || null;
+  const resolvedTokenAddress = useMemo(() => {
+    const candidate =
+      position.product?.tokenAddress || position.tokenAddress || tokenAddress;
+    return candidate ? candidate.trim() : "";
+  }, [position.product?.tokenAddress, position.tokenAddress, tokenAddress]);
+
   const [quantity, setQuantity] = useState<number>(1);
-  const [price, setPrice] = useState<number>(position?.currentPrice ?? 0);
+  const [price, setPrice] = useState<number>(
+    position?.currentPrice ?? position?.product?.unitPrice ?? 0,
+  );
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -78,24 +103,33 @@ export default function SellPositionModal({
           setIsProcessing(false);
           onSell({
             assetId: position.assetId,
+            productId: resolvedProductId,
             type: "sell",
             quantity,
             price,
-          });
+          } as TradeInput);
           onClose();
         } else if (data.type === "TX_FAILED") {
           setSignUrl(null);
           setIsProcessing(false);
           setErrorMsg(data.error || "Transaction was rejected or failed.");
         }
-      } catch (err) {
+      } catch {
         // Ignore non-JSON messages
       }
     };
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [activeListingId, onClose, onSell, position.assetId, price, quantity]);
+  }, [
+    activeListingId,
+    onClose,
+    onSell,
+    position.assetId,
+    resolvedProductId,
+    price,
+    quantity,
+  ]);
 
   const handleCreateListing = async () => {
     if (quantity <= 0 || quantity > available) {
@@ -108,8 +142,8 @@ export default function SellPositionModal({
       setErrorMsg("Please enter a valid price per unit greater than 0.");
       return;
     }
-    if (!isValidEvmAddress(tokenAddress)) {
-      setErrorMsg("Invalid asset token contract address.");
+    if (!isValidEvmAddress(resolvedTokenAddress)) {
+      setErrorMsg("Invalid tranche token contract address.");
       return;
     }
 
@@ -117,9 +151,10 @@ export default function SellPositionModal({
     setIsProcessing(true);
 
     try {
-      // 1. PREPARE: Get Listing ID from Backend
+      // 1. PREPARE: Get Listing ID from Backend (scoped to tranche productId when available)
       const prepRes = await api.post("/secondary-market/listings/prepare", {
         assetId: position.assetId,
+        ...(resolvedProductId ? { productId: resolvedProductId } : {}),
         unitsForSale: Number(quantity),
         pricePerUnit: Number(price),
       });
@@ -142,7 +177,7 @@ export default function SellPositionModal({
       }
 
       // 3. CONSTRUCT PAYLOAD
-      const unitsToSellBigInt = BigInt(quantity);
+      const unitsToSellBigInt = BigInt(Math.floor(quantity));
 
       const erc20Interface = new ethers.Interface([
         "function approve(address spender, uint256 amount) external returns (bool)",
@@ -158,7 +193,7 @@ export default function SellPositionModal({
 
       const txData = marketInterface.encodeFunctionData("createListing", [
         listingId,
-        tokenAddress,
+        resolvedTokenAddress,
         CONFIG.STABLECOIN_ADDRESS,
         unitsToSellBigInt,
         ethers.parseUnits(price.toString(), 6),
@@ -166,7 +201,7 @@ export default function SellPositionModal({
 
       const payload = {
         approvalPayload: {
-          to: tokenAddress,
+          to: resolvedTokenAddress,
           data: approvalData,
         },
         txPayload: {
@@ -174,7 +209,7 @@ export default function SellPositionModal({
           data: txData,
           chainId: CONFIG.TARGET_CHAIN_ID,
         },
-        expectedStablecoinAddress: tokenAddress,
+        expectedStablecoinAddress: resolvedTokenAddress,
         expectedStablecoinAmount: unitsToSellBigInt.toString(),
         expectedVaultAddress: CONFIG.MARKETPLACE_ADDRESS,
       };
@@ -211,7 +246,10 @@ export default function SellPositionModal({
     <>
       <div className={styles.modalOverlay}>
         <div className={styles.modalPanel}>
-          <div className={styles.modalTitle}>List {position.assetTitle}</div>
+          <div className={styles.modalTitle}>
+            List {position.assetTitle}
+            {resolvedTrancheName ? ` — ${resolvedTrancheName}` : ""}
+          </div>
 
           <div className={styles.field}>
             <label>Quantity (Available: {available})</label>

@@ -1,3 +1,4 @@
+// integrations/api/invest.ts
 import api from "../lib/axios";
 
 export const investApi = {
@@ -7,7 +8,7 @@ export const investApi = {
   },
 
   checkInvestmentStatus: async (investmentId: string) => {
-    const response = await api.get(`/investments/${investmentId}`, {
+    const response = await api.get(`/investments/${investmentId}/db-status`, {
       withCredentials: true,
     });
     return response.data;
@@ -17,19 +18,38 @@ export const investApi = {
     assetId: string,
     amount: number,
     settlementMode: "OFF_CHAIN" | "ON_CHAIN",
+    walletAddress: string,
+    productId?: string,
   ) => {
     const response = await api.post(
       "/investments/intent",
-      { assetId, amount, settlementMode },
+      {
+        assetId,
+        ...(productId ? { productId } : {}),
+        amount,
+        settlementMode,
+        walletAddress,
+      },
       { withCredentials: true },
     );
     return response.data;
   },
 
-  submitOffChainInvestment: async (assetId: string, amount: number) => {
+  submitOffChainInvestment: async (
+    assetId: string,
+    amount: number,
+    transactionId: string,
+    productId?: string,
+  ) => {
     const response = await api.post(
       "/investments",
-      { assetId, amount, settlementMode: "OFF_CHAIN" },
+      {
+        assetId,
+        ...(productId ? { productId } : {}),
+        amount,
+        transactionId,
+        settlementMode: "OFF_CHAIN",
+      },
       { withCredentials: true },
     );
     return response.data;

@@ -1,45 +1,43 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import styles from "./styles/Profile.module.css";
 import ProfileForm from "./ProfileForm";
 import ProfileStats from "./ProfileStats";
 import ProfileAvatar from "./ProfileAvatar";
 import { getProfile, getProfileStats } from "@/app/integrations/api/profile";
-import { UserCheck } from "lucide-react";
 
 export default function PartnerProfilePage() {
   const [profile, setProfile] = useState<any>(null);
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const fetchData = useCallback(async () => {
+    setErrorMsg(null);
+    try {
+      const [profileRes, statsRes] = await Promise.all([
+        getProfile(),
+        getProfileStats(),
+      ]);
+
+      setProfile(profileRes);
+      setStats(statsRes);
+    } catch (err: any) {
+      console.error("Failed to fetch profile data:", err);
+      setErrorMsg(
+        err?.response?.data?.message ||
+          err?.message ||
+          "Unable to load profile data.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let mounted = true;
-
-    const fetchData = async () => {
-      try {
-        const [profileRes, statsRes] = await Promise.all([
-          getProfile(),
-          getProfileStats(),
-        ]);
-
-        if (mounted) {
-          setProfile(profileRes);
-          setStats(statsRes);
-        }
-      } catch (err) {
-        console.error("Failed to fetch profile data:", err);
-      } finally {
-        if (mounted) setLoading(false);
-      }
-    };
-
     fetchData();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  }, [fetchData]);
 
   if (loading) {
     return (
@@ -50,7 +48,15 @@ export default function PartnerProfilePage() {
     );
   }
 
-  if (!profile) return <p className={styles.error}>Profile not found</p>;
+  if (errorMsg && !profile) {
+    return <p className={styles.error}>{errorMsg}</p>;
+  }
+
+  if (!profile) {
+    return <p className={styles.error}>Profile not found</p>;
+  }
+
+  const currency = String(profile?.currency || "SAR");
 
   return (
     <div className={styles.wrapper}>
@@ -60,11 +66,11 @@ export default function PartnerProfilePage() {
             Remzik Protocol / Partner Portal
           </div>
           <h2 className={styles.pageTitle}>
-            Profile & <span style={{ color: "#059669" }}>Telemetry</span>
+            Profile &amp; <span style={{ color: "#059669" }}>Telemetry</span>
           </h2>
           <p className={styles.pageSubtitle}>
-            Manage corporate identity, avatar asset records, and operational
-            statistics.
+            Manage account identity, profile media, and verified operational
+            telemetry.
           </p>
         </div>
       </div>
@@ -72,10 +78,10 @@ export default function PartnerProfilePage() {
       <div className={styles.profileLayoutGrid}>
         <div className={styles.profileLeftCol}>
           <ProfileAvatar avatar={profile.avatar} setProfile={setProfile} />
-          {stats && <ProfileStats stats={stats} />}
+          {stats && <ProfileStats stats={stats} currency={currency} />}
         </div>
         <div className={styles.profileRightCol}>
-          <ProfileForm profile={profile} />
+          <ProfileForm profile={profile} onUpdated={fetchData} />
         </div>
       </div>
     </div>

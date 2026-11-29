@@ -1,57 +1,128 @@
 "use client";
 
 import styles from "./styles/ProfileForm.module.css";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { updateProfile } from "@/app/integrations/api/profile";
 import { useAlert } from "@/app/integrations/Alert/AlertContext";
-import { ShieldCheck, Lock } from "lucide-react";
+import { ShieldCheck, Lock, Clock, AlertCircle } from "lucide-react";
 
-export default function ProfileForm({ profile }: any) {
+function resolveBadgeConfig(rawStatus?: string) {
+  const s = String(rawStatus || "").toUpperCase();
+  if (s === "VERIFIED" || s === "APPROVED" || s === "ACTIVE") {
+    return {
+      label: "Verified Partner",
+      Icon: ShieldCheck,
+    };
+  }
+  if (s === "REJECTED" || s === "SUSPENDED" || s === "FROZEN") {
+    return {
+      label: s,
+      Icon: AlertCircle,
+    };
+  }
+  return {
+    label: s || "Pending Verification",
+    Icon: Clock,
+  };
+}
+
+export default function ProfileForm({ profile, onUpdated }: any) {
   const { showAlert } = useAlert();
+  const [saving, setSaving] = useState(false);
 
   const [form, setForm] = useState({
     name: profile?.name || "",
+    companyName: profile?.companyName || "",
     email: profile?.email || "",
     phone: profile?.phone || "",
     address: profile?.address || "",
+    jurisdiction: profile?.jurisdiction || "",
+    currency: profile?.currency || "SAR",
   });
 
+  useEffect(() => {
+    setForm({
+      name: profile?.name || "",
+      companyName: profile?.companyName || "",
+      email: profile?.email || "",
+      phone: profile?.phone || "",
+      address: profile?.address || "",
+      jurisdiction: profile?.jurisdiction || "",
+      currency: profile?.currency || "SAR",
+    });
+  }, [profile]);
+
   const handleChange = (field: string, value: string) => {
-    setForm({ ...form, [field]: value });
+    setForm((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
 
+    const trimmedName = form.name.trim();
+    if (!trimmedName) {
+      showAlert("error", "Account contact name cannot be empty.");
+      return;
+    }
+
+    setSaving(true);
     try {
       await updateProfile({
-        name: form.name,
-        address: form.address,
+        name: trimmedName,
+        address: form.address.trim(),
       });
 
       showAlert("success", "Profile updated successfully");
-    } catch (err) {
+      await onUpdated?.();
+    } catch (err: any) {
       console.error(err);
-      showAlert("error", "Update failed. Please try again.");
+      showAlert(
+        "error",
+        err?.response?.data?.message ||
+          err?.message ||
+          "Update failed. Please try again.",
+      );
+    } finally {
+      setSaving(false);
     }
   };
+
+  const { label: statusLabel, Icon: StatusIcon } = resolveBadgeConfig(
+    profile?.status,
+  );
 
   return (
     <form className={styles.form} onSubmit={handleSubmit}>
       <div className={styles.formHeader}>
-        <h3>Account Parameters</h3>
+        <h3>Account &amp; Institutional Parameters</h3>
         <span className={styles.verifiedTag}>
-          <ShieldCheck size={13} /> Verified Partner
+          <StatusIcon size={13} /> {statusLabel}
         </span>
       </div>
 
+      {form.companyName && (
+        <div className={styles.inputGroup}>
+          <label>
+            Institution / Organization{" "}
+            <Lock size={11} style={{ display: "inline", marginLeft: 4 }} />
+          </label>
+          <input
+            type="text"
+            value={form.companyName}
+            disabled
+            className={styles.disabledInput}
+          />
+        </div>
+      )}
+
       <div className={styles.inputGroup}>
-        <label>Corporate Entity / Name</label>
+        <label>Primary Contact Name</label>
         <input
           type="text"
-          value={form.name || ""}
+          value={form.name}
           onChange={(e) => handleChange("name", e.target.value)}
-          placeholder="Enter corporate name"
+          placeholder="Enter full name"
         />
       </div>
 
@@ -62,7 +133,7 @@ export default function ProfileForm({ profile }: any) {
         </label>
         <input
           type="email"
-          value={form.email || ""}
+          value={form.email}
           disabled
           className={styles.disabledInput}
         />
@@ -75,7 +146,7 @@ export default function ProfileForm({ profile }: any) {
         </label>
         <input
           type="text"
-          value={form.phone || ""}
+          value={form.phone}
           disabled
           className={styles.disabledInput}
         />
@@ -85,14 +156,31 @@ export default function ProfileForm({ profile }: any) {
         <label>Registered Address</label>
         <input
           type="text"
-          value={form.address || ""}
+          value={form.address}
           onChange={(e) => handleChange("address", e.target.value)}
           placeholder="Enter physical business address"
         />
       </div>
 
-      <button type="submit" className={styles.submitBtn}>
-        Save Profile Changes
+      {(form.jurisdiction || form.currency) && (
+        <div className={styles.inputGroup}>
+          <label>
+            Operating Jurisdiction &amp; Settlement Currency{" "}
+            <Lock size={11} style={{ display: "inline", marginLeft: 4 }} />
+          </label>
+          <input
+            type="text"
+            value={[form.jurisdiction, form.currency]
+              .filter(Boolean)
+              .join(" • ")}
+            disabled
+            className={styles.disabledInput}
+          />
+        </div>
+      )}
+
+      <button type="submit" className={styles.submitBtn} disabled={saving}>
+        {saving ? "Saving Changes..." : "Save Profile Changes"}
       </button>
     </form>
   );

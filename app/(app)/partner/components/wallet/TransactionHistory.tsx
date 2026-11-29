@@ -8,22 +8,41 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import styles from "./Wallet.module.css";
+import { formatCurrency } from "@/app/integrations/utils/currency";
 
 interface LedgerEntry {
   id: string;
   amount: number;
   source: string;
   type: string;
+  status?: string;
   createdAt: string;
   note?: string;
+  assetName?: string | null;
+  trancheName?: string | null;
+  productName?: string | null;
+  currency?: string;
+}
+
+function resolveTxStatus(rawStatus?: string): string {
+  const s = String(rawStatus || "").toUpperCase();
+  if (s === "PENDING" || s === "PROCESSING" || s === "IN_FLIGHT") {
+    return "Pending";
+  }
+  if (s === "FAILED" || s === "CANCELLED" || s === "REJECTED") {
+    return "Failed";
+  }
+  return "Verified";
 }
 
 export default function TransactionHistory({
   data = [],
   role = "INVESTOR",
+  currency = "SAR",
 }: {
   data: LedgerEntry[];
   role?: string;
+  currency?: string;
 }) {
   const isPartner = role === "PARTNER";
 
@@ -79,24 +98,36 @@ export default function TransactionHistory({
             <tr>
               <th>Date</th>
               <th>Type</th>
-              <th>Note</th>
-              <th>Amount (SAR)</th>
+              <th>Note &amp; Tranche</th>
+              <th>Amount ({currency})</th>
               <th>Status</th>
             </tr>
           </thead>
           <tbody>
             {data.length > 0 ? (
-              data.map((tx) => {
+              data.map((tx, idx) => {
                 const details = getTxDetails(tx.source);
-                const isNegative = Number(tx.amount) < 0;
+                const numericAmount = Number(tx.amount) || 0;
+                const isNegative = numericAmount < 0;
+                const rowCurrency = tx.currency || currency;
+                const trancheLabel = tx.trancheName || tx.productName || null;
+                const contextParts = [
+                  tx.assetName,
+                  trancheLabel,
+                  tx.note,
+                ].filter(Boolean);
+                const statusLabel = resolveTxStatus(tx.status);
+
                 return (
-                  <tr key={tx.id}>
+                  <tr key={tx.id || idx}>
                     <td>
-                      {new Date(tx.createdAt).toLocaleDateString("en-GB", {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      })}
+                      {tx.createdAt
+                        ? new Date(tx.createdAt).toLocaleDateString("en-GB", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })
+                        : "-"}
                     </td>
                     <td className={styles.typeCell}>
                       <span className={styles.txIconWrapper}>
@@ -104,15 +135,17 @@ export default function TransactionHistory({
                       </span>
                       {details.label}
                     </td>
-                    <td className={styles.noteCell}>{tx.note || "-"}</td>
+                    <td className={styles.noteCell}>
+                      {contextParts.length > 0 ? contextParts.join(" • ") : "-"}
+                    </td>
                     <td
                       className={isNegative ? styles.negative : styles.positive}
                     >
                       {isNegative ? "-" : "+"}{" "}
-                      {Math.abs(Number(tx.amount)).toLocaleString()}
+                      {formatCurrency(Math.abs(numericAmount), rowCurrency)}
                     </td>
                     <td>
-                      <span className={styles.statusBadge}>Verified</span>
+                      <span className={styles.statusBadge}>{statusLabel}</span>
                     </td>
                   </tr>
                 );

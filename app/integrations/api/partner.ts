@@ -1,6 +1,17 @@
 import axios from "axios";
+import { getOrgHeaders } from "./organization";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+
+function partnerDocConfig(extraHeaders?: Record<string, string>) {
+  return {
+    withCredentials: true,
+    headers: {
+      ...getOrgHeaders(),
+      ...(extraHeaders ?? {}),
+    },
+  };
+}
 
 /**
  * Uploads Business Documents to the backend.
@@ -11,12 +22,9 @@ export const uploadBusinessDocs = async (formData: FormData) => {
     const response = await axios.post(
       `${API_URL}/partners/verify-business`,
       formData,
-      {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-        withCredentials: true,
-      },
+      partnerDocConfig({
+        "Content-Type": "multipart/form-data",
+      }),
     );
     return response.data;
   } catch (error: any) {
@@ -36,9 +44,10 @@ export const uploadBusinessDocs = async (formData: FormData) => {
  */
 export const getBusinessProfileStatus = async () => {
   try {
-    const response = await axios.get(`${API_URL}/partners/business-profile`, {
-      withCredentials: true,
-    });
+    const response = await axios.get(
+      `${API_URL}/partners/business-profile`,
+      partnerDocConfig(),
+    );
     return response.data; // Expected: { status, hasCr, hasTax }
   } catch (error) {
     console.error("Status fetch error:", error);

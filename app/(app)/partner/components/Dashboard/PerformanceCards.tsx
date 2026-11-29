@@ -5,6 +5,7 @@ import styles from "./styles/PerformanceCards.module.css";
 import { FiTrendingUp, FiUsers, FiDollarSign, FiLayers } from "react-icons/fi";
 import { getPerformance } from "@/app/integrations/api/asset";
 import Alert from "@/app/integrations/Alert/Alert";
+import { formatCurrency } from "@/app/integrations/utils/currency";
 
 interface Data {
   totalFunding: number;
@@ -13,57 +14,85 @@ interface Data {
   listings: number;
 }
 
-export default function PerformanceCards() {
+interface PerformanceCardsProps {
+  currency?: string;
+}
+
+export default function PerformanceCards({
+  currency = "SAR",
+}: PerformanceCardsProps) {
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let mounted = true;
+
     const fetchData = async () => {
       try {
         setLoading(true);
         const res = await getPerformance();
-        console.log("thissss", res);
-        setData(res);
+        if (mounted) {
+          setData(res);
+          setError("");
+        }
       } catch (err: any) {
-        setError(err.message || "Failed to load performance metrics");
-        console.error("Dashboard Sync Error:", err);
+        if (!mounted) return;
+        const status = err?.response?.status;
+        if (status === 403 || status === 404) {
+          setData(null);
+          setError("");
+        } else {
+          setError(
+            err?.response?.data?.message ||
+              err?.message ||
+              "Failed to load performance metrics",
+          );
+          console.error("Dashboard Sync Error:", err);
+        }
       } finally {
-        setLoading(false);
+        if (mounted) {
+          setLoading(false);
+        }
       }
     };
 
     fetchData();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const stats = [
     {
       title: "Total Funding",
-      value: data ? `SAR ${data.totalFunding.toLocaleString()}` : "SAR 0",
+      value: data
+        ? formatCurrency(data.totalFunding, currency)
+        : formatCurrency(0, currency),
       sub: "Across all assets",
       icon: <FiDollarSign size={20} />,
-      color: "#16a34a", // Emerald Green
+      color: "#16a34a",
     },
     {
       title: "Active Investors",
       value: data ? data.investors : "0",
       sub: "Participated",
       icon: <FiUsers size={20} />,
-      color: "#2563eb", // Tech Blue
+      color: "#2563eb",
     },
     {
       title: "Avg ROI",
       value: data ? `${data.avgROI}%` : "0%",
       sub: "Expected return",
       icon: <FiTrendingUp size={20} />,
-      color: "#f59e0b", // Gold/Amber
+      color: "#f59e0b",
     },
     {
       title: "Listings",
       value: data ? data.listings : "0",
       sub: "Live on Remzik",
       icon: <FiLayers size={20} />,
-      color: "#db2777", // Branding Pink/Purple
+      color: "#db2777",
     },
   ];
 

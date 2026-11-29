@@ -10,6 +10,10 @@ import { Wallet, Cpu, Loader2, X, ShieldCheck } from "lucide-react";
 
 interface ModalProps {
   assetId: string;
+  productId?: string;
+  productName?: string;
+  isTokenized?: boolean;
+  offeringStatus?: string;
   min: number;
   max: number;
   onClose: () => void;
@@ -22,6 +26,10 @@ interface ModalProps {
 
 export default function InvestmentModal({
   assetId,
+  productId,
+  productName,
+  isTokenized = true,
+  offeringStatus,
   min,
   max,
   onClose,
@@ -43,8 +51,17 @@ export default function InvestmentModal({
 
   const { userWalletAddress } = useAppWallet();
 
+  useEffect(() => {
+    setAmount(min);
+    setErrorMsg(null);
+  }, [min, productId]);
+
+  const isTrancheReady =
+    isTokenized && (!offeringStatus || offeringStatus === "ACTIVE");
+
   // 🛡️ SECURITY FIX: Enforce balance max check across BOTH Off-Chain and On-Chain modes
-  const isInvalid = amount < min || amount > max || isNaN(amount);
+  const isInvalid =
+    !isTrancheReady || amount < min || amount > max || isNaN(amount);
 
   // Listen for message from /auth/sign iframe
   useEffect(() => {
@@ -85,7 +102,7 @@ export default function InvestmentModal({
           setIsProcessing(false);
           setErrorMsg(data.error || "Transaction was rejected or failed.");
         }
-      } catch (err) {
+      } catch {
         // Ignore non-JSON postMessages
       }
     };
@@ -95,16 +112,31 @@ export default function InvestmentModal({
   }, [activeInvestmentId, amount, onConfirm, router]);
 
   const handleAction = async () => {
+    if (!isTrancheReady) {
+      setErrorMsg(
+        "This investment tranche is not yet tokenized or active for investment.",
+      );
+      return;
+    }
+
     setErrorMsg(null);
     setIsProcessing(true);
 
     try {
       if (settlementMode === "ON_CHAIN") {
+        if (!userWalletAddress) {
+          throw new Error(
+            "Connected Privy wallet address is required for on-chain settlement.",
+          );
+        }
+
         // 1. Create Investment Intent on backend via investApi
         const intentData = await investApi.createInvestmentIntent(
           assetId,
           amount,
           "ON_CHAIN",
+          userWalletAddress,
+          productId,
         );
 
         const investmentId = intentData.investmentId || intentData.id;
@@ -147,8 +179,23 @@ export default function InvestmentModal({
         setSignUrl(url);
         setIsProcessing(false);
       } else {
-        // OFF_CHAIN Route via investApi
-        const data = await investApi.submitOffChainInvestment(assetId, amount);
+        // OFF_CHAIN Route via investApi with UUID idempotency key
+        const transactionId =
+          typeof crypto !== "undefined" &&
+          typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+                const r = (Math.random() * 16) | 0;
+                const v = c === "x" ? r : (r & 0x3) | 0x8;
+                return v.toString(16);
+              });
+
+        const data = await investApi.submitOffChainInvestment(
+          assetId,
+          amount,
+          transactionId,
+          productId,
+        );
 
         setIsProcessing(false);
         onConfirm(amount, "OFF_CHAIN", data.id);
@@ -171,6 +218,19 @@ export default function InvestmentModal({
       <div className={styles.modalOverlay}>
         <div className={styles.modalPanel}>
           <h3 className={styles.modalTitle}>Confirm Investment</h3>
+          {productName && (
+            <p
+              style={{
+                fontSize: "12px",
+                color: "#475569",
+                marginTop: "-8px",
+                marginBottom: "14px",
+                fontWeight: 600,
+              }}
+            >
+              Tranche: {productName}
+            </p>
+          )}
 
           {/* Settlement Route Selector */}
           <div style={{ marginBottom: "16px" }}>
@@ -278,6 +338,18 @@ export default function InvestmentModal({
               onChange={(e) => setAmount(Number(e.target.value))}
               style={{ borderColor: isInvalid ? "#ef4444" : "#059669" }}
             />
+            {!isTrancheReady && (
+              <p
+                style={{
+                  color: "#dc2626",
+                  fontSize: "12px",
+                  marginTop: "4px",
+                  fontWeight: 600,
+                }}
+              >
+                Tranche is not tokenized or active yet.
+              </p>
+            )}
             {amount > max && (
               <p
                 style={{

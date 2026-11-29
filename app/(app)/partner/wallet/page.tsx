@@ -16,6 +16,7 @@ interface WalletData {
   pendingPayout: number;
   totalEarned: number;
   balance: number;
+  currency: string;
 }
 
 export default function PartnerWalletPage() {
@@ -24,7 +25,6 @@ export default function PartnerWalletPage() {
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async (isBackground = false) => {
-    // Only show full loader state on initial load, not background syncs
     if (!isBackground) setLoading(true);
     try {
       const [walletRes, transRes] = await Promise.all([
@@ -32,14 +32,18 @@ export default function PartnerWalletPage() {
         getWalletTransactions(),
       ]);
 
+      const resolvedCurrency = String((walletRes as any)?.currency || "SAR");
+
       const safeWallet: WalletData = {
-        availableBalance: Number(
-          walletRes?.availableBalance ?? walletRes?.balance ?? 0,
+        availableBalance: Math.max(
+          0,
+          Number(walletRes?.availableBalance ?? walletRes?.balance ?? 0) || 0,
         ),
-        lockedBalance: Number(walletRes?.lockedBalance ?? 0),
-        pendingPayout: Number(walletRes?.pendingPayout ?? 0),
-        totalEarned: Number(walletRes?.totalEarned ?? 0),
-        balance: Number(walletRes?.balance ?? 0),
+        lockedBalance: Math.max(0, Number(walletRes?.lockedBalance ?? 0) || 0),
+        pendingPayout: Math.max(0, Number(walletRes?.pendingPayout ?? 0) || 0),
+        totalEarned: Math.max(0, Number(walletRes?.totalEarned ?? 0) || 0),
+        balance: Math.max(0, Number(walletRes?.balance ?? 0) || 0),
+        currency: resolvedCurrency,
       };
 
       setWallet(safeWallet);
@@ -52,10 +56,8 @@ export default function PartnerWalletPage() {
   }, []);
 
   useEffect(() => {
-    // Initial data fetch on mount
     loadData(false);
 
-    // 🚀 Background synchronization poll every 10 seconds to catch multi-point revenue updates live
     const intervalId = setInterval(() => {
       loadData(true);
     }, 10000);
@@ -74,6 +76,8 @@ export default function PartnerWalletPage() {
     );
   }
 
+  const activeCurrency = wallet?.currency || "SAR";
+
   return (
     <main className={styles.pageWrapper}>
       <header className={styles.pageHeader}>
@@ -89,11 +93,22 @@ export default function PartnerWalletPage() {
         <div className={styles.statusBadge}>Partner Account Active</div>
       </header>
 
-      {wallet && <WalletSummary data={wallet} role="PARTNER" />}
+      {wallet && (
+        <WalletSummary data={wallet} role="PARTNER" currency={activeCurrency} />
+      )}
 
-      <WalletActions onRefresh={() => loadData(false)} role="PARTNER" />
+      <WalletActions
+        onRefresh={() => loadData(false)}
+        role="PARTNER"
+        currency={activeCurrency}
+        availableBalance={wallet?.availableBalance ?? 0}
+      />
 
-      <TransactionHistory data={transactions} role="PARTNER" />
+      <TransactionHistory
+        data={transactions}
+        role="PARTNER"
+        currency={activeCurrency}
+      />
     </main>
   );
 }

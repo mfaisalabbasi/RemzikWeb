@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, Suspense, useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -12,6 +12,13 @@ import {
   resetPasswordWithToken,
   AuthLoginResponse,
 } from "../../../integrations/api/auth";
+import {
+  getMyOrganization,
+  getStoredOrganizationId,
+  OrganizationEntity,
+  OrganizationSummary,
+  setStoredOrganizationId,
+} from "../../../integrations/api/organization";
 import { loginSchema } from "../../../integrations/validation/auth.schema";
 
 import { z } from "zod";
@@ -20,6 +27,21 @@ import Alert from "../../../integrations/Alert/Alert";
 import { ShieldCheck, ArrowRight } from "lucide-react";
 
 type LoginFormData = z.infer<typeof loginSchema>;
+
+const PREFERRED_PORTAL_KEY = "remzik_preferred_portal";
+
+type OrgLike = OrganizationSummary | OrganizationEntity;
+
+function getOrgId(org?: OrgLike | null): string | undefined {
+  if (!org) return undefined;
+  if ("organizationId" in org && org.organizationId) {
+    return org.organizationId;
+  }
+  if ("id" in org && org.id) {
+    return org.id;
+  }
+  return undefined;
+}
 
 const getFriendlyErrorMessage = (rawMessage: unknown): string => {
   const msg = Array.isArray(rawMessage)
@@ -53,11 +75,11 @@ const getFriendlyErrorMessage = (rawMessage: unknown): string => {
     : "An unexpected error occurred. Please try again.";
 };
 
-const getSafeCallbackUrl = (rawCallbackUrl: string | null): string | null => {
-  if (!rawCallbackUrl) return null;
+const getSafeRedirectUrl = (rawTarget: string | null): string | null => {
+  if (!rawTarget) return null;
 
   try {
-    let decoded = rawCallbackUrl;
+    let decoded = rawTarget;
     for (let i = 0; i < 2; i++) {
       if (decoded.includes("%")) {
         decoded = decodeURIComponent(decoded);
@@ -66,12 +88,13 @@ const getSafeCallbackUrl = (rawCallbackUrl: string | null): string | null => {
 
     if (
       (!decoded.startsWith("/") && !decoded.startsWith("http")) ||
+      decoded.startsWith("//") ||
       (decoded.includes("//") && !decoded.includes(window.location.host)) ||
       decoded.includes("\\") ||
       decoded.includes("\r") ||
       decoded.includes("\n")
     ) {
-      if (decoded.startsWith("/")) {
+      if (decoded.startsWith("/") && !decoded.startsWith("//")) {
         return decoded;
       }
       return null;
@@ -91,6 +114,64 @@ const getSafeCallbackUrl = (rawCallbackUrl: string | null): string | null => {
   }
 };
 
+async function resolveDefaultDestination(userRole: string): Promise<string> {
+  if (userRole === "ADMIN") {
+    return "/admin";
+  }
+
+  const existingStoredId = getStoredOrganizationId();
+  let hasActiveOrg = false;
+  let resolvedOrgId: string | undefined;
+
+  try {
+    const orgRes = await getMyOrganization();
+    const orgList: OrgLike[] =
+      orgRes?.organizations ??
+      (orgRes?.organization ? [orgRes.organization] : []);
+    hasActiveOrg = orgList.length > 0 || Boolean(orgRes?.organization);
+
+    const matchedStored = existingStoredId
+      ? orgList.find((item) => getOrgId(item) === existingStoredId)
+      : undefined;
+
+    resolvedOrgId =
+      getOrgId(matchedStored) ||
+      orgRes?.organization?.id ||
+      getOrgId(orgList[0]);
+  } catch {
+    hasActiveOrg = false;
+  }
+
+  if (hasActiveOrg && resolvedOrgId) {
+    setStoredOrganizationId(resolvedOrgId);
+  }
+
+  const preferred =
+    typeof window !== "undefined"
+      ? window.localStorage.getItem(PREFERRED_PORTAL_KEY)
+      : null;
+
+  const canUsePartner = hasActiveOrg || userRole === "PARTNER";
+
+  if (preferred === "INVESTOR" && userRole === "INVESTOR") {
+    return "/investor";
+  }
+
+  if (preferred === "PARTNER" && canUsePartner) {
+    return "/partner";
+  }
+
+  if (canUsePartner) {
+    return "/partner";
+  }
+
+  if (userRole === "INVESTOR") {
+    return "/investor";
+  }
+
+  return "";
+}
+
 function LoginFormContent() {
   const searchParams = useSearchParams();
 
@@ -108,21 +189,45 @@ function LoginFormContent() {
   const [forgotError, setForgotError] = useState("");
   const [forgotSuccess, setForgotSuccess] = useState("");
 
-  const getCallbackUrl = (): string | null => {
+  const getNextUrl = (): string | null => {
     if (typeof window === "undefined") return null;
 
-    const fromHook = searchParams.get("callbackUrl");
+    const fromHook =
+      searchParams.get("next") || searchParams.get("callbackUrl");
     if (fromHook) return fromHook;
 
     const params = new URLSearchParams(window.location.search);
-    const cb = params.get("callbackUrl");
+    const cb = params.get("next") || params.get("callbackUrl");
     if (cb) return cb;
 
     return sessionStorage.getItem("persisted_callback_url");
   };
 
+  const prefilledEmail = (searchParams.get("email") || "").trim();
+
+  const {
+    register,
+    handleSubmit,
+    getValues,
+    setValue,
+    formState: { errors },
+  } = useForm<LoginFormData>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: {
+      email: prefilledEmail,
+      password: "",
+    },
+  });
+
   useEffect(() => {
-    const rawCallback = getCallbackUrl();
+    if (prefilledEmail) {
+      setValue("email", prefilledEmail);
+      setResetEmail((prev) => prev || prefilledEmail);
+    }
+  }, [prefilledEmail, setValue]);
+
+  useEffect(() => {
+    const rawCallback = getNextUrl();
     if (!rawCallback) return;
 
     try {
@@ -165,14 +270,15 @@ function LoginFormContent() {
     }
   }, [searchParams]);
 
-  const {
-    register,
-    handleSubmit,
-    getValues,
-    formState: { errors },
-  } = useForm<LoginFormData>({
-    resolver: zodResolver(loginSchema),
-  });
+  const rawNextParam =
+    searchParams.get("next") || searchParams.get("callbackUrl");
+  const signupHref = useMemo(() => {
+    const query = new URLSearchParams();
+    if (rawNextParam) query.set("next", rawNextParam);
+    if (prefilledEmail) query.set("email", prefilledEmail);
+    const qs = query.toString();
+    return qs ? `/auth/signup?${qs}` : "/auth/signup";
+  }, [rawNextParam, prefilledEmail]);
 
   const onSubmit = async (data: LoginFormData) => {
     setError("");
@@ -189,8 +295,8 @@ function LoginFormContent() {
         return;
       }
 
-      const rawCallbackUrl = getCallbackUrl();
-      const callbackUrl = getSafeCallbackUrl(rawCallbackUrl);
+      const rawCallbackUrl = getNextUrl();
+      const callbackUrl = getSafeRedirectUrl(rawCallbackUrl);
 
       setSuccess("Login successful");
 
@@ -199,27 +305,22 @@ function LoginFormContent() {
         sessionStorage.setItem("persisted_callback_url", callbackUrl);
       }
 
+      const destination =
+        callbackUrl || (await resolveDefaultDestination(user.role));
+
       await new Promise((resolve) => setTimeout(resolve, 300));
 
       if (callbackUrl) {
-        window.location.replace(callbackUrl);
+        sessionStorage.removeItem("persisted_callback_url");
+      }
+
+      if (destination) {
+        window.location.replace(destination);
         return;
       }
 
-      switch (user.role) {
-        case "INVESTOR":
-          window.location.replace("/investor");
-          break;
-        case "PARTNER":
-          window.location.replace("/partner");
-          break;
-        case "ADMIN":
-          window.location.replace("/admin");
-          break;
-        default:
-          setError("Unknown user role. Contact support.");
-          setIsSubmitting(false);
-      }
+      setError("Unknown user role. Contact support.");
+      setIsSubmitting(false);
     } catch (err: any) {
       const serverMessage = err?.response?.data?.message || err?.message;
       setError(getFriendlyErrorMessage(serverMessage));
@@ -229,7 +330,7 @@ function LoginFormContent() {
 
   // --- Forgot Password Handlers ---
   const handleOpenForgotModal = () => {
-    const currentEmail = getValues("email");
+    const currentEmail = getValues("email") || prefilledEmail;
     if (currentEmail) {
       setResetEmail(currentEmail);
     }
@@ -405,7 +506,7 @@ function LoginFormContent() {
 
           <p className={styles.note}>
             Don’t have an account?{" "}
-            <Link href="/auth/signup" className={styles.link}>
+            <Link href={signupHref} className={styles.link}>
               Create Account
             </Link>
           </p>

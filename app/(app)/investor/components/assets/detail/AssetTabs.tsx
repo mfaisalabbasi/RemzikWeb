@@ -18,6 +18,7 @@ interface AssetTabsProps {
   financials: string;
   shariah: string;
   documents: DocumentData[];
+  selectedProductId?: string | null;
 }
 
 export default function AssetTabs({
@@ -26,10 +27,16 @@ export default function AssetTabs({
   financials,
   shariah,
   documents,
+  selectedProductId,
 }: AssetTabsProps) {
   const [activeTab, setActiveTab] = useState<string>("Overview");
 
   const tabs = ["Overview", "Financials", "Shariah", "Documents", "Governance"];
+  const resolvedProductId =
+    selectedProductId ||
+    asset?.selectedProductId ||
+    asset?.activeProduct?.id ||
+    null;
 
   const renderContent = () => {
     switch (activeTab) {
@@ -97,7 +104,10 @@ export default function AssetTabs({
       case "Governance":
         return (
           <div className={styles.tabContent}>
-            <InvestorGovernanceView asset={asset} />
+            <InvestorGovernanceView
+              asset={asset}
+              selectedProductId={resolvedProductId}
+            />
           </div>
         );
       default:

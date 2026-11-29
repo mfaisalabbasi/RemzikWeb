@@ -11,13 +11,9 @@ export const assetSchema = z.object({
 
   location: z.string().min(3),
 
-  expectedYield: z.string().refine((v) => Number(v) >= 0),
-
   rentalIncome: z.string().refine((v) => Number(v) >= 0),
 
   assetSize: z.string().refine((v) => Number(v) > 0),
-
-  tokenSupply: z.string().refine((v) => Number(v) > 0),
 
   galleryImages: z.any().optional(),
   legalDocuments: z.any().optional(),

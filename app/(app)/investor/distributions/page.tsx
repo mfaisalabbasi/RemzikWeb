@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { ethers } from "ethers";
 import {
   Loader2,
@@ -9,7 +15,6 @@ import {
   Clock,
   ShieldCheck,
   Search,
-  SlidersHorizontal,
   ArrowUpRight,
   Sparkles,
   Lock,
@@ -17,7 +22,6 @@ import {
   TrendingUp,
   Building2,
   AlertCircle,
-  FileText,
 } from "lucide-react";
 import api from "@/app/integrations/lib/axios";
 import { useAppWallet } from "@/app/integrations/context/WalletContext";
@@ -27,6 +31,8 @@ import styles from "./Distributions.module.css";
 interface DistributionItem {
   id: string;
   batchId?: string;
+  productId?: string | null;
+  trancheName?: string | null;
   title: string;
   location: string;
   date: string;
@@ -43,6 +49,23 @@ interface DistributionItem {
 const YIELD_NOTARY_ADDRESS =
   process.env.NEXT_PUBLIC_YIELD_NOTARY_ADDRESS ||
   "0x959922bE3CAee4b8Cd9a407cc3ac1C251C2007B1";
+
+function normalizeTrancheName(
+  baseTitle: string,
+  rawTranche?: string | null,
+): string | null {
+  if (!rawTranche) return null;
+  const trimmed = rawTranche.trim();
+  if (!trimmed) return null;
+
+  for (const sep of [" — ", " – ", " - "]) {
+    const prefix = `${baseTitle}${sep}`;
+    if (trimmed.toLowerCase().startsWith(prefix.toLowerCase())) {
+      return trimmed.slice(prefix.length).trim() || trimmed;
+    }
+  }
+  return trimmed;
+}
 
 export default function DistributionsPage() {
   const [distributions, setDistributions] = useState<DistributionItem[]>([]);
@@ -64,6 +87,8 @@ export default function DistributionsPage() {
   const [signUrl, setSignUrl] = useState<string | null>(null);
   const [isCheckingClaim, setIsCheckingClaim] = useState(false);
 
+  const activeClaimBatchRef = useRef<string | null>(null);
+
   const { userWalletAddress } = useAppWallet();
   const { showAlert } = useAlert();
 
@@ -77,33 +102,49 @@ export default function DistributionsPage() {
 
       const mapped: DistributionItem[] = (
         Array.isArray(data) ? data : data?.distributions || []
-      ).map((item: any) => ({
-        id: item.id,
-        batchId: item.batchId,
-        title: item.asset?.title || "Tokenized RWA Asset",
-        location: item.asset?.location || "Verified Location",
-        date: new Date(item.period || item.createdAt).toLocaleDateString(
-          "en-US",
-          {
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-          },
-        ),
-        amount: Number(item.amount || 0),
-        currency: "SAR",
-        status:
-          item.status === "PAID"
-            ? "Paid"
-            : item.status === "READY"
-              ? "Ready"
-              : "Upcoming",
-        distributionMode: item.distributionMode,
-        txHash: item.txHash,
-        tokenStandard: item.asset?.tokenStandard || "ERC-3643 (RWA Token)",
-        yieldRate: item.asset?.yieldRate || "8.0% APY",
-        assetType: item.asset?.assetType || "Prime Real Estate",
-      }));
+      ).map((item: any) => {
+        const assetTitle = item.asset?.title || "Tokenized RWA Asset";
+        const rawTranche =
+          item.trancheName ||
+          item.productName ||
+          item.product?.productName ||
+          null;
+
+        return {
+          id: item.id,
+          batchId: item.batchId,
+          productId: item.productId || item.product?.id || null,
+          trancheName: normalizeTrancheName(assetTitle, rawTranche),
+          title: assetTitle,
+          location: item.asset?.location || "Verified Location",
+          date: new Date(item.period || item.createdAt).toLocaleDateString(
+            "en-US",
+            {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            },
+          ),
+          amount: Number(item.amount || 0),
+          currency: "SAR",
+          status:
+            item.status === "PAID"
+              ? "Paid"
+              : item.status === "READY"
+                ? "Ready"
+                : "Upcoming",
+          distributionMode: item.distributionMode,
+          txHash: item.txHash,
+          tokenStandard:
+            item.product?.tokenStandard ||
+            item.asset?.tokenStandard ||
+            "ERC-3643 (RWA Token)",
+          yieldRate: item.product?.expectedYield
+            ? `${item.product.expectedYield}% APY`
+            : item.asset?.yieldRate || "8.0% APY",
+          assetType: item.asset?.assetType || "Prime Real Estate",
+        };
+      });
 
       setDistributions(mapped);
     } catch (err) {
@@ -138,6 +179,24 @@ export default function DistributionsPage() {
           data.type === "TX_SUCCESS" ||
           data.type === "SIGN_SUCCESS"
         ) {
+          const batchIdToConfirm =
+            data.batchId ||
+            activeClaimBatchRef.current ||
+            selectedItem?.batchId;
+
+          if (batchIdToConfirm) {
+            try {
+              await api.post(
+                "/distributions/confirm-onchain-claim",
+                { batchId: batchIdToConfirm },
+                { withCredentials: true },
+              );
+            } catch (confirmErr) {
+              console.warn("Confirm on-chain claim notice:", confirmErr);
+            }
+          }
+
+          activeClaimBatchRef.current = null;
           setSignUrl(null);
           setModalVisible(false);
           showAlert(
@@ -146,6 +205,7 @@ export default function DistributionsPage() {
           );
           await fetchDistributions();
         } else if (data.type === "CLAIM_FAILED" || data.type === "TX_FAILED") {
+          activeClaimBatchRef.current = null;
           setSignUrl(null);
           showAlert(
             "error",
@@ -159,9 +219,8 @@ export default function DistributionsPage() {
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [fetchDistributions, showAlert]);
+  }, [fetchDistributions, selectedItem?.batchId, showAlert]);
 
-  // Fintech Metric Aggregations
   const totalDistributed = useMemo(() => {
     return distributions
       .filter((i) => i.status === "Paid")
@@ -179,6 +238,7 @@ export default function DistributionsPage() {
   }, [distributions]);
 
   const filteredItems = useMemo(() => {
+    const q = searchQuery.toLowerCase();
     return distributions.filter((item) => {
       const matchesTab =
         selectedTab === "ALL"
@@ -188,10 +248,11 @@ export default function DistributionsPage() {
             : item.status === "Paid";
 
       const matchesQuery =
-        item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.location.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (item.batchId &&
-          item.batchId.toLowerCase().includes(searchQuery.toLowerCase()));
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.location.toLowerCase().includes(q) ||
+        (item.trancheName && item.trancheName.toLowerCase().includes(q)) ||
+        (item.batchId && item.batchId.toLowerCase().includes(q));
 
       return matchesTab && matchesQuery;
     });
@@ -308,6 +369,9 @@ export default function DistributionsPage() {
         `&contractAddress=${encodeURIComponent(YIELD_NOTARY_ADDRESS)}` +
         `&autoAuth=true`;
 
+      if (item.productId) {
+        url += `&productId=${encodeURIComponent(item.productId)}`;
+      }
       if (userWalletAddress) {
         url += `&walletAddress=${encodeURIComponent(userWalletAddress)}`;
       }
@@ -315,6 +379,7 @@ export default function DistributionsPage() {
         url += `&token=${encodeURIComponent(token)}`;
       }
 
+      activeClaimBatchRef.current = item.batchId;
       setModalVisible(false);
       setSignUrl(url);
     } catch (err: any) {
@@ -433,7 +498,7 @@ export default function DistributionsPage() {
           <Search size={16} className={styles.searchIcon} />
           <input
             type="text"
-            placeholder="Filter by asset name, location, or batch ID..."
+            placeholder="Filter by asset, tranche, location, or batch ID..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -492,7 +557,7 @@ export default function DistributionsPage() {
 
               return (
                 <div
-                  key={item.id}
+                  key={`${item.id}-${item.productId || "base"}`}
                   className={`${styles.distCard} ${isReady ? styles.readyCardBorder : ""}`}
                 >
                   <div className={styles.cardHeaderRow}>
@@ -528,6 +593,18 @@ export default function DistributionsPage() {
 
                   <div className={styles.cardBody}>
                     <h3>{item.title}</h3>
+                    {item.trancheName && (
+                      <div
+                        style={{
+                          fontSize: "0.75rem",
+                          fontWeight: 700,
+                          color: "#059669",
+                          marginTop: "2px",
+                        }}
+                      >
+                        Tranche: {item.trancheName}
+                      </div>
+                    )}
                     <p className={styles.locationText}>{item.location}</p>
 
                     <div className={styles.financialBlock}>
@@ -617,6 +694,12 @@ export default function DistributionsPage() {
                   <span>Asset Title</span>
                   <strong>{selectedItem.title}</strong>
                 </div>
+                {selectedItem.trancheName && (
+                  <div className={styles.receiptRow}>
+                    <span>Tranche</span>
+                    <strong>{selectedItem.trancheName}</strong>
+                  </div>
+                )}
                 <div className={styles.receiptRow}>
                   <span>Yield Rate</span>
                   <strong style={{ color: "#d4af37" }}>
@@ -684,7 +767,10 @@ export default function DistributionsPage() {
                 <span>SECURE CLAIM SIGNER</span>
               </div>
               <button
-                onClick={() => setSignUrl(null)}
+                onClick={() => {
+                  activeClaimBatchRef.current = null;
+                  setSignUrl(null);
+                }}
                 className={styles.enclaveCloseBtn}
               >
                 <X size={14} /> Close

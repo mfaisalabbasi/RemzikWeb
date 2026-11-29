@@ -11,6 +11,10 @@ import { ShieldCheck, TrendingUp, Wallet } from "lucide-react";
 
 interface InvestmentPanelProps {
   assetId: string;
+  productId?: string;
+  productName?: string;
+  isTokenized?: boolean;
+  offeringStatus?: string;
   min: number;
   roi: number;
   tenure: number;
@@ -18,6 +22,10 @@ interface InvestmentPanelProps {
 
 export default function InvestmentPanel({
   assetId,
+  productId,
+  productName,
+  isTokenized = true,
+  offeringStatus,
   min,
   roi,
   tenure,
@@ -92,6 +100,8 @@ export default function InvestmentPanel({
     }
   };
 
+  const isTrancheReady =
+    isTokenized && (!offeringStatus || offeringStatus === "ACTIVE");
   const isBalanceLow = userBalance !== null && userBalance < min;
 
   return (
@@ -100,24 +110,29 @@ export default function InvestmentPanel({
         <div className={styles.panelHeader}>
           <div>
             <div className={styles.panelTitle}>Secure Investment</div>
-            <div className={styles.panelSub}>Fractional Vault Entry</div>
+            <div className={styles.panelSub}>
+              {productName
+                ? `Tranche: ${productName}`
+                : "Fractional Vault Entry"}
+            </div>
           </div>
           <div
             style={{
-              color: "#059669",
+              color: isTrancheReady ? "#059669" : "#b45309",
               display: "flex",
               alignItems: "center",
               gap: "5px",
               fontSize: "0.7rem",
-              background: "#ecfdf5",
-              border: "1px solid #a7f3d0",
+              background: isTrancheReady ? "#ecfdf5" : "#fef3c7",
+              border: `1px solid ${isTrancheReady ? "#a7f3d0" : "#fde68a"}`,
               padding: "3px 10px",
               borderRadius: "9999px",
               fontWeight: "700",
               textTransform: "uppercase",
             }}
           >
-            <span>●</span> ESCROW ACTIVE
+            <span>●</span>{" "}
+            {isTrancheReady ? "ESCROW ACTIVE" : offeringStatus || "PENDING"}
           </div>
         </div>
 
@@ -189,13 +204,15 @@ export default function InvestmentPanel({
         <button
           className={styles.ctaBtn}
           onClick={() => setShowModal(true)}
-          disabled={loading || isProcessing || isBalanceLow}
+          disabled={loading || isProcessing || isBalanceLow || !isTrancheReady}
         >
           {loading || isProcessing
             ? "Syncing with Chain..."
-            : isBalanceLow
-              ? "Top up Wallet to Invest"
-              : "Invest Now"}
+            : !isTrancheReady
+              ? "Awaiting Tokenization"
+              : isBalanceLow
+                ? "Top up Wallet to Invest"
+                : "Invest Now"}
         </button>
 
         <div
@@ -229,6 +246,10 @@ export default function InvestmentPanel({
       {showModal && (
         <InvestmentModal
           assetId={assetId}
+          productId={productId}
+          productName={productName}
+          isTokenized={isTokenized}
+          offeringStatus={offeringStatus}
           min={min}
           max={userBalance || 0}
           onClose={() => setShowModal(false)}

@@ -6,11 +6,13 @@ import { uploadBusinessDocs } from "@/app/integrations/api/partner";
 
 interface Props {
   status: string;
+  jurisdiction?: string;
   onSuccess?: () => void;
 }
 
 export default function BusinessVerification({
   status = "UNVERIFIED",
+  jurisdiction = "SA",
   onSuccess,
 }: Props) {
   const [files, setFiles] = useState<{ cr: File | null; tax: File | null }>({
@@ -18,6 +20,26 @@ export default function BusinessVerification({
     tax: null,
   });
   const [isUploading, setIsUploading] = useState(false);
+
+  const normalizedJurisdiction = (jurisdiction || "SA").toUpperCase();
+  const isSaudi =
+    normalizedJurisdiction === "SA" ||
+    normalizedJurisdiction === "SAUDI ARABIA" ||
+    normalizedJurisdiction === "KSA";
+
+  const primaryDocLabel = isSaudi
+    ? "Commercial Registration (CR)"
+    : "Corporate / Commercial Registry";
+  const primaryDocPlaceholder = isSaudi
+    ? "Click to upload CR (PDF/Image)"
+    : "Click to upload Registry Doc (PDF/Image)";
+
+  const secondaryDocLabel = isSaudi
+    ? "VAT / Tax Certificate"
+    : "Tax / Fiscal Registration Certificate";
+  const secondaryDocPlaceholder = isSaudi
+    ? "Click to upload Tax Cert"
+    : "Click to upload Tax Certificate";
 
   const handleUpload = async () => {
     if (!files.cr && !files.tax) {
@@ -32,12 +54,10 @@ export default function BusinessVerification({
 
       await uploadBusinessDocs(formData);
       alert(
-        "Business documents submitted successfully. Our team will review them shortly.",
+        "Institutional verification documents submitted. Review status is now pending.",
       );
 
-      // Clear file inputs after successful upload
       setFiles({ cr: null, tax: null });
-
       if (onSuccess) onSuccess();
     } catch (err: any) {
       alert(err.message || "Failed to upload documents");
@@ -46,32 +66,36 @@ export default function BusinessVerification({
     }
   };
 
-  const isVerified = status === "VERIFIED";
+  const normalizedStatus = (status || "UNVERIFIED").toUpperCase();
+  const isVerified = normalizedStatus === "VERIFIED";
+  const badgeClass =
+    normalizedStatus === "VERIFIED"
+      ? styles.verified
+      : normalizedStatus === "PENDING"
+        ? styles.pending
+        : styles.unverified;
 
   return (
     <div className={styles.container}>
       <div className={styles.header}>
         <div className={styles.titleGroup}>
-          <h2>Business Verification</h2>
+          <h2>Institutional Business Verification</h2>
           <p>
             {isVerified
-              ? "Your business is verified. You can now list assets."
-              : "Upload or update your corporate documents to unlock asset listing."}
+              ? "Organization verification is confirmed. You can structure and submit assets under applicable review rules."
+              : "Submit organization registration and tax documents so compliance can verify institutional status."}
           </p>
         </div>
-        <span
-          className={`${styles.statusBadge} ${styles[status.toLowerCase()]}`}
-        >
-          {status}
+        <span className={`${styles.statusBadge} ${badgeClass || ""}`}>
+          {normalizedStatus}
         </span>
       </div>
 
       {!isVerified && (
         <>
           <div className={styles.uploadGrid}>
-            {/* CR Upload */}
             <div className={styles.uploadBox}>
-              <label>Commercial Registration (CR)</label>
+              <label>{primaryDocLabel}</label>
               <div className={styles.dropZone}>
                 <input
                   type="file"
@@ -80,15 +104,12 @@ export default function BusinessVerification({
                     setFiles({ ...files, cr: e.target.files?.[0] || null })
                   }
                 />
-                <span>
-                  {files.cr ? files.cr.name : "Click to upload CR (PDF/Image)"}
-                </span>
+                <span>{files.cr ? files.cr.name : primaryDocPlaceholder}</span>
               </div>
             </div>
 
-            {/* Tax Upload */}
             <div className={styles.uploadBox}>
-              <label>VAT / Tax Certificate</label>
+              <label>{secondaryDocLabel}</label>
               <div className={styles.dropZone}>
                 <input
                   type="file"
@@ -98,7 +119,7 @@ export default function BusinessVerification({
                   }
                 />
                 <span>
-                  {files.tax ? files.tax.name : "Click to upload Tax Cert"}
+                  {files.tax ? files.tax.name : secondaryDocPlaceholder}
                 </span>
               </div>
             </div>

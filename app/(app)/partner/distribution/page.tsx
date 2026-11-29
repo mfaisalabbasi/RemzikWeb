@@ -1,39 +1,106 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import styles from "./styles/Distribution.module.css";
-import DistributionFilter from "./DistributionFilter";
+import DistributionFilter, { TrancheOption } from "./DistributionFilter";
 import DistributionCard from "./DistributionCard";
 import {
   getPartnerDistribution,
   submitAssetIncome,
   triggerDistributionFromIncome,
 } from "@/app/integrations/api/asset";
+import {
+  getMyOrganization,
+  type OrganizationRole,
+} from "@/app/integrations/api/organization";
 import { useAlert } from "@/app/integrations/Alert/AlertContext";
-import { ArrowRight, X, ShieldCheck, Landmark, DollarSign } from "lucide-react";
+import { formatCurrency } from "@/app/integrations/utils/currency";
+import { ArrowRight, X, ShieldCheck, Landmark } from "lucide-react";
+
+const DISTRIBUTION_WRITER_ROLES: OrganizationRole[] = ["ORG_ADMIN", "FINANCE"];
+
+interface SelectedDistributionTarget {
+  id: string;
+  name: string;
+  productId?: string | null;
+  trancheName?: string | null;
+  currency?: string;
+}
+
+function getDefaultPeriodLabel(): string {
+  return new Date().toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function flattenDistributionItems(rawItems: any[]): any[] {
+  if (!Array.isArray(rawItems)) return [];
+
+  const expanded: any[] = [];
+
+  for (const item of rawItems) {
+    const tranches =
+      item?.products || item?.tranches || item?.investmentProducts || null;
+
+    if (Array.isArray(tranches) && tranches.length > 0) {
+      for (const tranche of tranches) {
+        expanded.push({
+          ...item,
+          productId: tranche.id ?? item.productId ?? null,
+          productName:
+            tranche.productName ?? tranche.name ?? item.productName ?? null,
+          trancheName:
+            tranche.productName ?? tranche.name ?? item.trancheName ?? null,
+          currency: tranche.currency ?? item.currency ?? "SAR",
+          totalRaised:
+            tranche.funded !== undefined && tranche.funded !== null
+              ? Number(tranche.funded)
+              : Number(item.totalRaised || 0),
+          investors:
+            tranche.investors !== undefined && tranche.investors !== null
+              ? Number(tranche.investors)
+              : Number(item.investors || 0),
+          stage: tranche.offeringStatus || tranche.stage || item.stage,
+        });
+      }
+    } else {
+      expanded.push({
+        ...item,
+        currency: item?.currency || "SAR",
+      });
+    }
+  }
+
+  return expanded;
+}
 
 export default function PartnerDistributionPage() {
   const [distributions, setDistributions] = useState<any[]>([]);
+  const [orgRole, setOrgRole] = useState<OrganizationRole | null>(null);
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("");
-  const [selectedAsset, setSelectedAsset] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
+  const [trancheFilter, setTrancheFilter] = useState("");
+  const [selectedAsset, setSelectedAsset] =
+    useState<SelectedDistributionTarget | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
   const [report, setReport] = useState({
     grossAmount: "",
     expenses: "",
-    period: "May 2026",
+    period: getDefaultPeriodLabel(),
   });
 
   const { showAlert } = useAlert();
 
+  const canDistribute = orgRole
+    ? DISTRIBUTION_WRITER_ROLES.includes(orgRole)
+    : true;
+
   const fetchData = async () => {
     try {
       const res = await getPartnerDistribution();
-      setDistributions(res || []);
+      setDistributions(flattenDistributionItems(res || []));
     } catch (err) {
       console.error(err);
     }
@@ -43,16 +110,79 @@ export default function PartnerDistributionPage() {
     fetchData();
   }, []);
 
-  const gross = parseFloat(report.grossAmount) || 0;
-  const exp = parseFloat(report.expenses) || 0;
+  useEffect(() => {
+    let active = true;
+    getMyOrganization()
+      .then((orgRes) => {
+        if (active && orgRes?.currentRole) {
+          setOrgRole(orgRes.currentRole);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const trancheOptions: TrancheOption[] = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const d of distributions) {
+      const label = (d.trancheName || d.productName || "").trim();
+      if (!label) continue;
+      const key = d.productId ? String(d.productId) : label.toLowerCase();
+      if (!seen.has(key)) {
+        seen.set(key, label);
+      }
+    }
+    return Array.from(seen.entries()).map(([value, label]) => ({
+      value,
+      label,
+    }));
+  }, [distributions]);
+
+  const activeCurrency =
+    selectedAsset?.currency || distributions[0]?.currency || "SAR";
+  const gross = Math.max(0, parseFloat(report.grossAmount) || 0);
+  const exp = Math.max(0, parseFloat(report.expenses) || 0);
   const netProfit = gross - exp;
   const platformFee = netProfit > 0 ? netProfit * 0.01 : 0;
-  const finalPayout = netProfit - platformFee;
+  const finalPayout = netProfit > 0 ? netProfit - platformFee : 0;
+
+  const pendingPayoutsTotal = useMemo(() => {
+    return distributions.reduce((sum, d) => {
+      const pending = Number(
+        d?.pendingPayout ?? d?.pendingAmount ?? d?.pendingDistribution ?? 0,
+      );
+      return sum + (Number.isFinite(pending) && pending > 0 ? pending : 0);
+    }, 0);
+  }, [distributions]);
 
   const handleProcessDistribution = async () => {
-    if (!selectedAsset || netProfit <= 0) {
-      if (netProfit <= 0 && report.grossAmount)
-        showAlert("error", "Profit must be greater than zero.");
+    if (!selectedAsset) return;
+
+    if (!canDistribute) {
+      showAlert(
+        "error",
+        "Only ORG_ADMIN or FINANCE members can submit income reports or trigger distributions.",
+      );
+      return;
+    }
+
+    if (gross <= 0) {
+      showAlert("error", "Gross operating income must be greater than zero.");
+      return;
+    }
+
+    if (exp > gross) {
+      showAlert(
+        "error",
+        "Deductible expenses cannot exceed gross operating income.",
+      );
+      return;
+    }
+
+    if (netProfit <= 0) {
+      showAlert("error", "Net accounting profit must be greater than zero.");
       return;
     }
 
@@ -60,9 +190,12 @@ export default function PartnerDistributionPage() {
     try {
       const incomeRecord = await submitAssetIncome({
         assetId: selectedAsset.id,
+        ...(selectedAsset.productId
+          ? { productId: selectedAsset.productId }
+          : {}),
         grossAmount: gross,
         expenses: exp,
-        period: report.period,
+        period: report.period.trim() || getDefaultPeriodLabel(),
       });
 
       const incomeId = incomeRecord?.id || incomeRecord?.data?.id;
@@ -73,14 +206,23 @@ export default function PartnerDistributionPage() {
         );
       }
 
-      await triggerDistributionFromIncome(incomeId);
+      await triggerDistributionFromIncome(
+        incomeId,
+        selectedAsset.productId || undefined,
+      );
 
       showAlert(
         "success",
-        `SAR ${finalPayout.toLocaleString()} queued for distribution.`,
+        `${formatCurrency(finalPayout, activeCurrency)} queued for distribution${
+          selectedAsset.trancheName ? ` (${selectedAsset.trancheName})` : ""
+        }.`,
       );
       setSelectedAsset(null);
-      setReport({ grossAmount: "", expenses: "", period: "May 2026" });
+      setReport({
+        grossAmount: "",
+        expenses: "",
+        period: getDefaultPeriodLabel(),
+      });
       fetchData();
     } catch (err: any) {
       console.error("🔥 Distribution Pipeline Crash Error Context:", err);
@@ -96,6 +238,23 @@ export default function PartnerDistributionPage() {
     }
   };
 
+  const filteredDistributions = distributions.filter((d) => {
+    const q = search.toLowerCase();
+    const matchesSearch =
+      !q ||
+      d.asset?.toLowerCase().includes(q) ||
+      d.productName?.toLowerCase().includes(q) ||
+      d.trancheName?.toLowerCase().includes(q);
+    const matchesStage = stageFilter ? d.stage === stageFilter : true;
+    const rowTrancheKey = d.productId
+      ? String(d.productId)
+      : String(d.trancheName || d.productName || "").toLowerCase();
+    const matchesTranche = trancheFilter
+      ? rowTrancheKey === trancheFilter
+      : true;
+    return matchesSearch && matchesStage && matchesTranche;
+  });
+
   return (
     <div className={styles.mainContainer}>
       <div className={styles.contentWrapper}>
@@ -103,18 +262,21 @@ export default function PartnerDistributionPage() {
           <div>
             <div className={styles.breadcrumb}>
               Remzik Protocol / Partner Portal
+              {orgRole ? ` • ${orgRole}` : ""}
             </div>
             <h1 className={styles.titleMain}>
               Capital <span style={{ color: "#059669" }}>Distribution</span>
             </h1>
             <p className={styles.titleSub}>
-              Institutional Yield Management & Settlement Terminal
+              Institutional Yield Management &amp; Settlement Terminal
             </p>
           </div>
           <div className={styles.statCards}>
             <div className={styles.miniStat}>
               <span className={styles.statLabel}>Pending Payouts</span>
-              <span className={styles.statValue}>SAR 0.00</span>
+              <span className={styles.statValue}>
+                {formatCurrency(pendingPayoutsTotal, activeCurrency)}
+              </span>
             </div>
           </div>
         </header>
@@ -125,29 +287,54 @@ export default function PartnerDistributionPage() {
             onSearchChange={setSearch}
             stageFilter={stageFilter}
             onStageChange={setStageFilter}
+            trancheFilter={trancheFilter}
+            onTrancheChange={setTrancheFilter}
+            trancheOptions={trancheOptions}
           />
         </div>
 
         <section className={styles.gridSection}>
           <div className={styles.distributionGrid}>
-            {distributions
-              .filter(
-                (d) =>
-                  d.asset?.toLowerCase().includes(search.toLowerCase()) &&
-                  (stageFilter ? d.stage === stageFilter : true),
-              )
-              .map((d) => (
-                <DistributionCard
-                  key={d.id}
-                  {...d}
-                  onDistribute={(id, name) => setSelectedAsset({ id, name })}
-                />
-              ))}
+            {filteredDistributions.map((d, idx) => (
+              <DistributionCard
+                key={`${d.id}-${d.productId || "base"}-${idx}`}
+                {...d}
+                onDistribute={
+                  canDistribute
+                    ? (
+                        assetId,
+                        assetName,
+                        productId,
+                        trancheName,
+                        currency,
+                      ) => {
+                        setReport((prev) => ({
+                          ...prev,
+                          grossAmount: "",
+                          expenses: "",
+                        }));
+                        setSelectedAsset({
+                          id: assetId,
+                          name: assetName,
+                          productId,
+                          trancheName,
+                          currency,
+                        });
+                      }
+                    : () => {
+                        showAlert(
+                          "error",
+                          "Only ORG_ADMIN or FINANCE members can trigger distributions.",
+                        );
+                      }
+                }
+              />
+            ))}
           </div>
         </section>
       </div>
 
-      {selectedAsset && (
+      {selectedAsset && canDistribute && (
         <div className={styles.modalOverlay}>
           <div className={styles.fintechModal}>
             <div className={styles.modalSidebar}>
@@ -174,15 +361,22 @@ export default function PartnerDistributionPage() {
                 <p className={styles.modalSubtitle}>
                   Registering operating yield for{" "}
                   <strong>{selectedAsset.name}</strong>
+                  {selectedAsset.trancheName ? (
+                    <>
+                      {" "}
+                      — <strong>{selectedAsset.trancheName}</strong>
+                    </>
+                  ) : null}
                 </p>
 
                 <div className={styles.inputStack}>
                   <div className={styles.finInputGroup}>
                     <label>Gross Operating Income</label>
                     <div className={styles.inputBox}>
-                      <span className={styles.unit}>SAR</span>
+                      <span className={styles.unit}>{activeCurrency}</span>
                       <input
                         type="number"
+                        min="0"
                         value={report.grossAmount}
                         placeholder="0.00"
                         onChange={(e) =>
@@ -195,9 +389,10 @@ export default function PartnerDistributionPage() {
                   <div className={styles.finInputGroup}>
                     <label>Total Deductible Expenses</label>
                     <div className={styles.inputBox}>
-                      <span className={styles.unit}>SAR</span>
+                      <span className={styles.unit}>{activeCurrency}</span>
                       <input
                         type="number"
+                        min="0"
                         value={report.expenses}
                         placeholder="0.00"
                         onChange={(e) =>
@@ -231,10 +426,7 @@ export default function PartnerDistributionPage() {
                   <div className={styles.ledgerTotal}>
                     <span>Net Investor Payout</span>
                     <span className={styles.payoutValue}>
-                      SAR{" "}
-                      {finalPayout.toLocaleString(undefined, {
-                        minimumFractionDigits: 2,
-                      })}
+                      {formatCurrency(finalPayout, activeCurrency)}
                     </span>
                   </div>
                 </div>

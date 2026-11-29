@@ -1,7 +1,7 @@
 "use client";
 
 import styles from "./styles/AssetFilter.module.css";
-import { Search, Filter } from "lucide-react";
+import { Search } from "lucide-react";
 
 interface Props {
   search: string;
@@ -18,19 +18,17 @@ export default function AssetsFilter({
 }: Props) {
   return (
     <div className={styles.filterWrapper}>
-      {/* Search */}
       <div className={styles.searchWrapper}>
         <Search size={16} className={styles.searchIcon} />
         <input
           type="text"
-          placeholder="Search assets by title or location..."
+          placeholder="Search assets by title, type, or location..."
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           className={styles.searchInput}
         />
       </div>
 
-      {/* Stage Dropdown */}
       <div className={styles.selectWrapper}>
         <select
           value={stageFilter}
@@ -38,8 +36,11 @@ export default function AssetsFilter({
           className={styles.stageSelect}
         >
           <option value="">All Lifecycle Stages</option>
+          <option value="DRAFT">Draft</option>
+          <option value="DUE_DILIGENCE">Due Diligence</option>
           <option value="Funding">Funding Active</option>
           <option value="Approved">Approved</option>
+          <option value="ACTIVE_OFFERING">Active Offering</option>
           <option value="Completed">Completed</option>
         </select>
       </div>

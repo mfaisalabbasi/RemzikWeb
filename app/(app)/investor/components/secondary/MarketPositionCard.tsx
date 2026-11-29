@@ -3,16 +3,48 @@
 import React from "react";
 import { MarketPosition } from "./types";
 import styles from "./secondary.module.css";
-import { TrendingUp, TrendingDown, ShieldCheck, Tag, Info } from "lucide-react";
+import { TrendingUp, TrendingDown, Tag, Info } from "lucide-react";
+
+type TranchePositionCardData = MarketPosition & {
+  productName?: string | null;
+  productId?: string | null;
+  product?: {
+    id?: string;
+    productName?: string | null;
+  } | null;
+};
 
 interface Props {
-  position: MarketPosition;
+  position: TranchePositionCardData;
   onBuy: () => void;
   onSell: () => void;
 }
 
+function normalizeTrancheName(
+  baseTitle: string,
+  rawTranche?: string | null,
+): string | null {
+  if (!rawTranche) return null;
+  const trimmed = rawTranche.trim();
+  if (!trimmed) return null;
+
+  for (const sep of [" — ", " – ", " - "]) {
+    const prefix = `${baseTitle}${sep}`;
+    if (trimmed.toLowerCase().startsWith(prefix.toLowerCase())) {
+      return trimmed.slice(prefix.length).trim() || trimmed;
+    }
+  }
+  return trimmed;
+}
+
 export default function MarketPositionCard({ position, onBuy, onSell }: Props) {
   const isPositive = position.pnl >= 0;
+  const rawTranche =
+    position.productName || position.product?.productName || null;
+  const trancheName = normalizeTrancheName(position.assetTitle, rawTranche);
+  const badgeId = (position.productId || position.assetId || position.id)
+    .slice(0, 8)
+    .toUpperCase();
 
   return (
     <div className={styles.positionCard}>
@@ -27,8 +59,20 @@ export default function MarketPositionCard({ position, onBuy, onSell }: Props) {
         </div>
         <div className={styles.titleInfo}>
           <h4>{position.assetTitle}</h4>
+          {trancheName && (
+            <div
+              style={{
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                color: "#059669",
+                marginTop: "2px",
+              }}
+            >
+              Tranche: {trancheName}
+            </div>
+          )}
           <span className={styles.assetId}>
-            <Tag size={12} /> {position.id.slice(0, 8).toUpperCase()}
+            <Tag size={12} /> {position.productId ? `TR-${badgeId}` : badgeId}
           </span>
         </div>
       </div>
@@ -49,7 +93,9 @@ export default function MarketPositionCard({ position, onBuy, onSell }: Props) {
       </div>
 
       <div
-        className={`${styles.pnlBox} ${isPositive ? styles.positive : styles.negative}`}
+        className={`${styles.pnlBox} ${
+          isPositive ? styles.positive : styles.negative
+        }`}
       >
         <span className={styles.statLabel} style={{ color: "inherit" }}>
           Est. Performance

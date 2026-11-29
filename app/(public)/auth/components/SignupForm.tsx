@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { signupSchema } from "../../../integrations/validation/auth.schema";
@@ -11,8 +12,8 @@ import {
   registerWithKyc,
   provisionWallet,
 } from "../../../integrations/api/auth";
+import api from "../../../integrations/lib/axios";
 import { z } from "zod";
-import { useRouter } from "next/navigation";
 import styles from "../styles/Auth.module.css";
 import Alert from "../../../integrations/Alert/Alert";
 import {
@@ -27,7 +28,14 @@ type AuthFormData = z.infer<typeof signupSchema>;
 type KYCFormData = z.infer<typeof kycSchema>;
 type Role = "INVESTOR" | "PARTNER" | null;
 
-// 🛡️ Human-friendly error message translator for registration and KYC
+const PREFERRED_PORTAL_KEY = "remzik_preferred_portal";
+
+const setPreferredPortal = (portal: "PARTNER" | "INVESTOR") => {
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(PREFERRED_PORTAL_KEY, portal);
+  }
+};
+
 const getFriendlyErrorMessage = (rawMessage: unknown): string => {
   const msg = Array.isArray(rawMessage)
     ? rawMessage.join(" ").toLowerCase()
@@ -66,8 +74,48 @@ const getFriendlyErrorMessage = (rawMessage: unknown): string => {
     : "Registration or verification failed. Please check your details and try again.";
 };
 
-export default function SignupForm() {
+const getSafeRedirectUrl = (rawTarget: string | null): string | null => {
+  if (!rawTarget) return null;
+
+  try {
+    let decoded = rawTarget;
+    for (let i = 0; i < 2; i++) {
+      if (decoded.includes("%")) {
+        decoded = decodeURIComponent(decoded);
+      }
+    }
+
+    if (
+      (!decoded.startsWith("/") && !decoded.startsWith("http")) ||
+      decoded.startsWith("//") ||
+      (decoded.includes("//") && !decoded.includes(window.location.host)) ||
+      decoded.includes("\\") ||
+      decoded.includes("\r") ||
+      decoded.includes("\n")
+    ) {
+      if (decoded.startsWith("/") && !decoded.startsWith("//")) {
+        return decoded;
+      }
+      return null;
+    }
+
+    if (decoded.startsWith("http")) {
+      const url = new URL(decoded);
+      if (url.origin === window.location.origin) {
+        return url.pathname + url.search;
+      }
+      return null;
+    }
+
+    return decoded;
+  } catch {
+    return null;
+  }
+};
+
+function SignupFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   const [step, setStep] = useState(1);
   const [authData, setAuthData] = useState<AuthFormData | null>(null);
@@ -77,13 +125,50 @@ export default function SignupForm() {
   const [success, setSuccess] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const prefilledEmail = (searchParams.get("email") || "").trim();
+  const rawNextParam =
+    searchParams.get("next") || searchParams.get("callbackUrl");
+
+  const isInvitationSignup = useMemo(() => {
+    if (!rawNextParam) return false;
+    try {
+      let decoded = rawNextParam;
+      for (let i = 0; i < 2; i++) {
+        if (decoded.includes("%")) {
+          decoded = decodeURIComponent(decoded);
+        }
+      }
+      return decoded.includes("/invitations/accept");
+    } catch {
+      return rawNextParam.includes("/invitations/accept");
+    }
+  }, [rawNextParam]);
+
   const {
     register: regAuth,
     handleSubmit: handleAuthSubmit,
+    setValue: setAuthValue,
     formState: { errors: authErrors },
   } = useForm<AuthFormData>({
     resolver: zodResolver(signupSchema),
+    defaultValues: {
+      email: prefilledEmail,
+    },
   });
+
+  useEffect(() => {
+    if (prefilledEmail) {
+      setAuthValue("email", prefilledEmail);
+    }
+  }, [prefilledEmail, setAuthValue]);
+
+  const loginHref = useMemo(() => {
+    const query = new URLSearchParams();
+    if (rawNextParam) query.set("next", rawNextParam);
+    if (prefilledEmail) query.set("email", prefilledEmail);
+    const qs = query.toString();
+    return qs ? `/auth/login?${qs}` : "/auth/login";
+  }, [rawNextParam, prefilledEmail]);
 
   const {
     register: regKyc,
@@ -93,10 +178,52 @@ export default function SignupForm() {
     resolver: zodResolver(kycSchema),
   });
 
-  const onAuthSubmit = (data: AuthFormData) => {
+  const onAuthSubmit = async (data: AuthFormData) => {
+    setError("");
+    setSuccess("");
+
+    // Invited organization team members complete lightweight signup without KYC
+    if (isInvitationSignup) {
+      setIsSubmitting(true);
+      try {
+        await api.post("/users/signup", {
+          name: data.name.trim(),
+          phone: data.phone.trim(),
+          email: data.email.trim().toLowerCase(),
+          password: data.password,
+          role: "PARTNER",
+        });
+
+        setSuccess("Account created! Signing you in to accept invitation...");
+
+        try {
+          await login({
+            email: data.email.trim().toLowerCase(),
+            password: data.password,
+          });
+          await provisionWallet();
+        } catch {
+          // Session cookie from /users/signup or lazy wallet provisioning handles fallback
+        }
+
+        setPreferredPortal("PARTNER");
+        const safeNext =
+          getSafeRedirectUrl(rawNextParam) || "/partner/organization";
+
+        setTimeout(() => {
+          sessionStorage.removeItem("persisted_callback_url");
+          window.location.replace(safeNext);
+        }, 900);
+      } catch (err: any) {
+        const serverMessage = err?.response?.data?.message || err.message;
+        setError(getFriendlyErrorMessage(serverMessage));
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     setAuthData(data);
     setStep(2);
-    setError("");
   };
 
   const onRoleSelect = (role: Role) => {
@@ -140,19 +267,31 @@ export default function SignupForm() {
       try {
         await login({ email: authData.email, password: authData.password });
         await provisionWallet();
-      } catch (provisionErr) {
+      } catch {
         // Safe fallback if wallet provisioning happens lazily on backend session initialization
-        // Intentionally silent for end-users to prevent confusion
       }
 
       setSuccess("Account and secure wallet initialized successfully!");
 
+      const safeNext = getSafeRedirectUrl(rawNextParam);
+
       setTimeout(() => {
+        if (safeNext) {
+          if (safeNext.includes("/invitations/accept")) {
+            setPreferredPortal("PARTNER");
+          }
+          sessionStorage.removeItem("persisted_callback_url");
+          window.location.replace(safeNext);
+          return;
+        }
+
         switch (selectedRole) {
           case "INVESTOR":
+            setPreferredPortal("INVESTOR");
             window.location.replace("/investor");
             break;
           case "PARTNER":
+            setPreferredPortal("PARTNER");
             window.location.replace("/partner");
             break;
           default:
@@ -170,7 +309,11 @@ export default function SignupForm() {
     <section className={styles.authCard}>
       <div className={styles.badge}>
         <ShieldCheck size={13} color="#059669" />
-        <span>Secure Protocol Portal</span>
+        <span>
+          {isInvitationSignup
+            ? "Organization Team Onboarding"
+            : "Secure Protocol Portal"}
+        </span>
       </div>
 
       <div className={styles.header}>
@@ -179,14 +322,18 @@ export default function SignupForm() {
             ? "Identity Verification"
             : step === 2
               ? "Select Your Role"
-              : "Create Account"}
+              : isInvitationSignup
+                ? "Create Team Account"
+                : "Create Account"}
         </h1>
         <p>
           {step === 3
             ? "Complete KYC compliance verification to finalize your registration."
             : step === 2
               ? "Choose how you want to participate in the Remzik Protocol ecosystem."
-              : "Enter your credentials to establish your institutional profile."}
+              : isInvitationSignup
+                ? "Set up your credentials to accept your organization invitation."
+                : "Enter your credentials to establish your institutional profile."}
         </p>
       </div>
 
@@ -240,6 +387,7 @@ export default function SignupForm() {
                 {...regAuth("email")}
                 type="email"
                 placeholder="john@email.com"
+                readOnly={isInvitationSignup && Boolean(prefilledEmail)}
                 className={styles.fieldInput}
               />
               {authErrors.email && (
@@ -277,14 +425,24 @@ export default function SignupForm() {
               )}
             </label>
 
-            <button className={styles.primary} type="submit">
-              <span>Next Step</span>
-              <ArrowRight size={16} />
+            <button
+              className={styles.primary}
+              type="submit"
+              disabled={isSubmitting}
+            >
+              <span>
+                {isInvitationSignup
+                  ? isSubmitting
+                    ? "Creating Account..."
+                    : "Create Account & Continue"
+                  : "Next Step"}
+              </span>
+              {!isSubmitting && <ArrowRight size={16} />}
             </button>
 
             <p className={styles.note}>
               Already registered?{" "}
-              <Link href="/auth/login" className={styles.link}>
+              <Link href={loginHref} className={styles.link}>
                 Login
               </Link>
             </p>
@@ -427,5 +585,27 @@ export default function SignupForm() {
         )}
       </div>
     </section>
+  );
+}
+
+export default function SignupForm() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          style={{
+            color: "#F0FDF4",
+            padding: "40px",
+            textAlign: "center",
+            backgroundColor: "#020B07",
+            minHeight: "100vh",
+          }}
+        >
+          Loading registration portal...
+        </div>
+      }
+    >
+      <SignupFormContent />
+    </Suspense>
   );
 }

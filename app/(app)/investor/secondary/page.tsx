@@ -24,17 +24,119 @@ import {
 } from "lucide-react";
 import { useAlert } from "@/app/integrations/Alert/AlertContext";
 
-export type ExtendedOrder = Order & { sellerId: string; tokenAddress: string };
+export type ExtendedOrder = Order & {
+  sellerId: string;
+  tokenAddress: string;
+  productId?: string | null;
+  productName?: string | null;
+};
+
+type TranchePosition = MarketPosition & {
+  productId?: string | null;
+  productName?: string | null;
+  tokenAddress?: string | null;
+  product?: {
+    id?: string;
+    productName?: string;
+    tokenAddress?: string | null;
+    unitPrice?: number | null;
+  } | null;
+};
+
+function normalizeTrancheName(
+  baseTitle: string,
+  rawTranche?: string | null,
+): string | null {
+  if (!rawTranche) return null;
+  const trimmed = rawTranche.trim();
+  if (!trimmed) return null;
+
+  for (const sep of [" — ", " – ", " - "]) {
+    const prefix = `${baseTitle}${sep}`;
+    if (trimmed.toLowerCase().startsWith(prefix.toLowerCase())) {
+      return trimmed.slice(prefix.length).trim() || trimmed;
+    }
+  }
+  return trimmed;
+}
+
+function expandTranchePositions(posData: any[]): TranchePosition[] {
+  return (posData || []).flatMap((pos: any) => {
+    const baseTitle = pos.assetTitle || pos.asset?.title || "Real Estate Unit";
+    const tranches =
+      pos.products || pos.tranches || pos.asset?.products || null;
+
+    if (Array.isArray(tranches) && tranches.length > 0) {
+      const trancheCards: TranchePosition[] = tranches
+        .filter(
+          (tr: any) =>
+            Number(tr.units ?? tr.quantity ?? tr.shares ?? tr.heldUnits ?? 0) >
+            0,
+        )
+        .map((tr: any, idx: number) => {
+          const rawName = tr.productName || tr.name || `Tranche ${idx + 1}`;
+          const trancheName = normalizeTrancheName(baseTitle, rawName);
+          const trancheUnits = Number(
+            tr.units ?? tr.quantity ?? tr.shares ?? tr.heldUnits ?? 0,
+          );
+          const tranchePrice = Number(
+            tr.unitPrice ??
+              tr.sharePrice ??
+              tr.currentPrice ??
+              pos.currentPrice ??
+              pos.avgPrice ??
+              0,
+          );
+          const productId = tr.id || tr.productId || null;
+
+          return {
+            ...pos,
+            id: `${pos.id || pos.assetId}-${productId || idx}`,
+            assetId: pos.assetId || pos.asset?.id,
+            productId,
+            productName: trancheName,
+            assetTitle: baseTitle,
+            quantity: trancheUnits,
+            avgPrice: Number(tr.avgPrice ?? pos.avgPrice ?? tranchePrice ?? 0),
+            currentPrice: tranchePrice,
+            tokenAddress:
+              tr.tokenAddress || pos.tokenAddress || pos.asset?.tokenAddress,
+            product: {
+              id: productId || undefined,
+              productName: trancheName,
+              tokenAddress: tr.tokenAddress || null,
+              unitPrice: tranchePrice,
+            },
+          };
+        });
+
+      if (trancheCards.length > 0) {
+        return trancheCards;
+      }
+    }
+
+    const rawTranche = pos.productName || pos.product?.productName || null;
+    return [
+      {
+        ...pos,
+        assetTitle: baseTitle,
+        productName: normalizeTrancheName(baseTitle, rawTranche),
+      },
+    ];
+  });
+}
 
 export default function SecondaryMarketPage() {
   const router = useRouter();
-  const [positions, setPositions] = useState<MarketPosition[]>([]);
+  const [positions, setPositions] = useState<TranchePosition[]>([]);
   const [orders, setOrders] = useState<ExtendedOrder[]>([]);
   const [activeTrades, setActiveTrades] = useState<ActiveTrade[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [loadingIds, setLoadingIds] = useState<Record<string, boolean>>({});
-  const [selectedSell, setSelectedSell] = useState<MarketPosition | null>(null);
+  const [selectedSell, setSelectedSell] = useState<TranchePosition | null>(
+    null,
+  );
   const [orderToExecute, setOrderToExecute] = useState<ExtendedOrder | null>(
     null,
   );
@@ -103,28 +205,48 @@ export default function SecondaryMarketPage() {
           setCurrentUserWallet(userData.walletAddress);
         }
 
-        setPositions(posData || []);
+        setPositions(expandTranchePositions(posData || []));
         setOrders(
-          (listingsData || []).map((l: any) => ({
-            id: l.id,
-            assetId: l.assetId,
-            assetTitle: l.asset?.title || "Real Estate Unit",
-            type: "sell",
-            quantity: parseFloat(l.unitsForSale),
-            price: parseFloat(l.pricePerUnit),
-            sellerId: l.sellerId,
-            tokenAddress: l.asset?.tokenAddress,
-          })),
+          (listingsData || []).map((l: any) => {
+            const baseTitle = l.asset?.title || "Real Estate Unit";
+            const rawTranche = l.product?.productName || l.productName || null;
+            const trancheName = normalizeTrancheName(baseTitle, rawTranche);
+
+            return {
+              id: l.id,
+              assetId: l.assetId,
+              productId: l.productId ?? l.product?.id ?? null,
+              productName: trancheName,
+              assetTitle: baseTitle,
+              type: "sell",
+              quantity: parseFloat(l.unitsForSale),
+              price: parseFloat(l.pricePerUnit),
+              sellerId: l.sellerId,
+              tokenAddress:
+                l.tokenAddress ||
+                l.product?.tokenAddress ||
+                l.asset?.tokenAddress,
+            };
+          }),
         );
         setActiveTrades(
-          (tradesData || []).map((t: any) => ({
-            id: t.id,
-            assetTitle: t.asset?.title || "Real Estate Unit",
-            amount: parseFloat(t.totalPrice) || 0,
-            status: t.status ? t.status.toString().toUpperCase() : "LOCKED",
-            buyerId: t.buyer?.user?.id,
-            sellerId: t.seller?.user?.id,
-          })),
+          (tradesData || []).map((t: any) => {
+            const baseTitle = t.asset?.title || "Real Estate Unit";
+            const rawTranche =
+              t.product?.productName || t.listing?.product?.productName || null;
+            const trancheName = normalizeTrancheName(baseTitle, rawTranche);
+
+            return {
+              id: t.id,
+              assetTitle: trancheName
+                ? `${baseTitle} — ${trancheName}`
+                : baseTitle,
+              amount: parseFloat(t.totalPrice) || 0,
+              status: t.status ? t.status.toString().toUpperCase() : "LOCKED",
+              buyerId: t.buyer?.user?.id,
+              sellerId: t.seller?.user?.id,
+            };
+          }),
         );
       }
     } catch (error) {
@@ -833,7 +955,11 @@ export default function SecondaryMarketPage() {
       {selectedSell && (
         <SellPositionModal
           position={selectedSell}
-          tokenAddress={selectedSell.tokenAddress}
+          tokenAddress={
+            selectedSell.product?.tokenAddress ||
+            selectedSell.tokenAddress ||
+            ""
+          }
           onClose={() => setSelectedSell(null)}
           onSell={handleListingSuccess}
         />

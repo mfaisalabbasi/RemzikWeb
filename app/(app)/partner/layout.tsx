@@ -1,14 +1,81 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { getCurrentUser } from "@/app/integrations/api/auth";
+import {
+  getMyOrganization,
+  MyOrganizationResponse,
+  OrganizationRole,
+  selectOrganizationContext,
+  setStoredOrganizationId,
+} from "@/app/integrations/api/organization";
 import { useNotifications } from "@/app/integrations/hooks/useNotifications";
 import PartnerSidebar from "./components/layout/PartnerSidebar";
 import PartnerTopbar from "./components/layout/PartnerTopbar";
 import styles from "./styles/PartnerLayout.module.css";
 import { PrivyDashboardWrapper } from "@/app/integrations/web3/PrivyDashboardWrapper";
-import { WalletProvider } from "@/app/integrations/context/WalletContext"; // 👈 Import global WalletProvider
+import { WalletProvider } from "@/app/integrations/context/WalletContext";
+
+const PREFERRED_PORTAL_KEY = "remzik_preferred_portal";
+
+const ROUTE_ROLE_ACCESS: Array<{
+  prefix: string;
+  exact?: boolean;
+  roles: OrganizationRole[];
+}> = [
+  {
+    prefix: "/partner",
+    exact: true,
+    roles: ["ORG_ADMIN", "ORIGINATOR", "COMPLIANCE", "FINANCE", "VIEWER"],
+  },
+  {
+    prefix: "/partner/assets",
+    roles: ["ORG_ADMIN", "ORIGINATOR", "COMPLIANCE", "VIEWER"],
+  },
+  {
+    prefix: "/partner/investors",
+    roles: ["ORG_ADMIN", "ORIGINATOR", "FINANCE", "VIEWER"],
+  },
+  {
+    prefix: "/partner/funding",
+    roles: ["ORG_ADMIN", "ORIGINATOR", "FINANCE", "VIEWER"],
+  },
+  {
+    prefix: "/partner/distribution",
+    roles: ["ORG_ADMIN", "FINANCE", "VIEWER"],
+  },
+  {
+    prefix: "/partner/documents",
+    roles: ["ORG_ADMIN", "ORIGINATOR", "COMPLIANCE", "VIEWER"],
+  },
+  {
+    prefix: "/partner/wallet",
+    roles: ["ORG_ADMIN", "FINANCE"],
+  },
+  {
+    prefix: "/partner/organization",
+    roles: ["ORG_ADMIN", "ORIGINATOR", "COMPLIANCE", "FINANCE", "VIEWER"],
+  },
+  {
+    prefix: "/partner/profile",
+    roles: ["ORG_ADMIN", "ORIGINATOR", "COMPLIANCE", "FINANCE", "VIEWER"],
+  },
+];
+
+function isPathAllowedForOrgRole(
+  pathname: string,
+  role?: OrganizationRole | null,
+): boolean {
+  if (!role) return true;
+  const matchedRule = ROUTE_ROLE_ACCESS.find((rule) =>
+    rule.exact
+      ? pathname === rule.prefix
+      : pathname === rule.prefix || pathname.startsWith(`${rule.prefix}/`),
+  );
+  if (!matchedRule) return true;
+  return matchedRule.roles.includes(role);
+}
 
 export default function PartnerLayout({
   children,
@@ -17,42 +84,125 @@ export default function PartnerLayout({
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [switchingOrg, setSwitchingOrg] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const [orgContext, setOrgContext] = useState<MyOrganizationResponse | null>(
+    null,
+  );
   const router = useRouter();
+  const pathname = usePathname();
 
   const { unreadCount } = useNotifications(user?.id, "PARTNERS");
 
   useEffect(() => {
-    getCurrentUser()
-      .then((data) => {
-        // Enforce role isolation: bounce anyone who isn't explicitly a PARTNER
-        if (data.role !== "PARTNER") {
+    let mounted = true;
+
+    async function authorizeWorkspace() {
+      try {
+        const [currentUser, orgData] = await Promise.all([
+          getCurrentUser(),
+          getMyOrganization().catch(() => null),
+        ]);
+
+        if (!mounted) return;
+
+        const isPartnerAccount = currentUser?.role === "PARTNER";
+        const hasActiveOrgMembership = Boolean(orgData?.organization);
+
+        if (!isPartnerAccount && !hasActiveOrgMembership) {
           router.replace("/auth/login");
-        } else {
-          setUser(data);
-          setLoading(false);
+          return;
         }
-      })
-      .catch(() => router.replace("/auth/login"));
+
+        setUser(currentUser);
+        setOrgContext(orgData);
+        setLoading(false);
+      } catch {
+        if (mounted) {
+          router.replace("/auth/login");
+        }
+      }
+    }
+
+    authorizeWorkspace();
+    return () => {
+      mounted = false;
+    };
+  }, [router]);
+
+  useEffect(() => {
+    if (loading) return;
+    const activeOrgRole = orgContext?.currentRole ?? null;
+    if (
+      orgContext?.organization &&
+      pathname &&
+      !isPathAllowedForOrgRole(pathname, activeOrgRole)
+    ) {
+      router.replace("/partner/organization");
+    }
+  }, [loading, orgContext, pathname, router]);
+
+  const handleSelectOrganization = useCallback(
+    async (organizationId: string) => {
+      if (!organizationId || organizationId === orgContext?.organization?.id) {
+        return;
+      }
+      setSwitchingOrg(true);
+      setStoredOrganizationId(organizationId);
+      try {
+        await selectOrganizationContext(organizationId);
+        const updatedOrg = await getMyOrganization().catch(() => null);
+        setOrgContext(updatedOrg);
+        if (
+          updatedOrg?.organization &&
+          pathname &&
+          !isPathAllowedForOrgRole(pathname, updatedOrg.currentRole)
+        ) {
+          router.replace("/partner/organization");
+        }
+      } finally {
+        setSwitchingOrg(false);
+      }
+    },
+    [orgContext?.organization?.id, pathname, router],
+  );
+
+  const handleSwitchToInvestor = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(PREFERRED_PORTAL_KEY, "INVESTOR");
+    }
+    router.push("/investor");
   }, [router]);
 
   if (loading) return <div>Loading...</div>;
 
+  const contentKey = orgContext?.organization?.id ?? "default";
+  const canSwitchToInvestor = user?.role === "INVESTOR";
+
   return (
     <PrivyDashboardWrapper>
       <WalletProvider>
-        {/* 👈 Wrapped here so all Partner views share the secure, server-anchored wallet context */}
         <div className={styles.layout}>
           <PartnerSidebar
             open={sidebarOpen}
             onClose={() => setSidebarOpen(false)}
+            organizationId={orgContext?.organization?.id ?? null}
+            orgRole={orgContext?.currentRole ?? null}
+            organizationName={orgContext?.organization?.legalName ?? null}
+            organizations={orgContext?.organizations ?? []}
+            onSelectOrganization={handleSelectOrganization}
+            switchingOrg={switchingOrg}
           />
           <div className={styles.main}>
             <PartnerTopbar
               onMenuClick={() => setSidebarOpen(true)}
               notificationsCount={unreadCount}
+              canSwitchToInvestor={canSwitchToInvestor}
+              onSwitchToInvestor={handleSwitchToInvestor}
             />
-            <div className={styles.content}>{children}</div>
+            <div key={contentKey} className={styles.content}>
+              {children}
+            </div>
           </div>
         </div>
       </WalletProvider>

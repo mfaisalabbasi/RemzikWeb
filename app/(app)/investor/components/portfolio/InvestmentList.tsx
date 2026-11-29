@@ -1,13 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import InvestmentCard from "./InvestmentCard";
 import styles from "./Portfolio.module.css";
-import { Briefcase } from "lucide-react";
+import { Briefcase, Search, X } from "lucide-react";
+
+function normalizeTrancheName(
+  baseTitle: string,
+  rawTranche?: string | null,
+): string | null {
+  if (!rawTranche) return null;
+  const trimmed = rawTranche.trim();
+  if (!trimmed) return null;
+
+  for (const sep of [" — ", " – ", " - "]) {
+    const prefix = `${baseTitle}${sep}`;
+    if (trimmed.toLowerCase().startsWith(prefix.toLowerCase())) {
+      return trimmed.slice(prefix.length).trim() || trimmed;
+    }
+  }
+  return trimmed;
+}
 
 export default function InvestmentList() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     const fetchData = async () => {
@@ -31,6 +49,48 @@ export default function InvestmentList() {
     fetchData();
   }, []);
 
+  const investments = useMemo(() => {
+    const rawList = Array.isArray(data?.investments) ? data.investments : [];
+    return rawList.map((inv: any) => {
+      const assetTitle =
+        inv.asset?.title ||
+        inv.assetTitle ||
+        inv.title ||
+        "Tokenized RWA Asset";
+      const rawTranche =
+        inv.trancheName ||
+        inv.productName ||
+        inv.product?.productName ||
+        inv.product?.name ||
+        null;
+      const productId = inv.productId || inv.product?.id || null;
+      const cleanTranche = normalizeTrancheName(assetTitle, rawTranche);
+
+      return {
+        ...inv,
+        productId,
+        trancheName: cleanTranche,
+        productName: cleanTranche,
+      };
+    });
+  }, [data]);
+
+  const filteredInvestments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return investments;
+
+    return investments.filter((inv: any) => {
+      const assetTitle = (
+        inv.asset?.title ||
+        inv.assetTitle ||
+        inv.title ||
+        ""
+      ).toLowerCase();
+      const tranche = (inv.trancheName || inv.productName || "").toLowerCase();
+      return assetTitle.includes(q) || tranche.includes(q);
+    });
+  }, [investments, searchQuery]);
+
   if (loading)
     return (
       <div className={styles.loadingState}>
@@ -39,7 +99,6 @@ export default function InvestmentList() {
       </div>
     );
 
-  const investments = data?.investments || [];
   const portfolioValue = Number(data?.portfolioValue || 0);
   const totalInvested = Number(data?.totalInvested || 0);
   const totalProfit = Number(
@@ -98,14 +157,72 @@ export default function InvestmentList() {
         </div>
       </header>
 
-      <div className={styles.sectionTitleRow}>
-        <Briefcase size={16} className={styles.accentIcon} />
-        <h2>Tokenized Asset Vaults</h2>
+      <div
+        className={styles.sectionTitleRow}
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "12px",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <Briefcase size={16} className={styles.accentIcon} />
+          <h2>Tokenized Asset Vaults</h2>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            backgroundColor: "#ffffff",
+            border: "1px solid #e2e8f0",
+            borderRadius: "8px",
+            padding: "6px 12px",
+            minWidth: "260px",
+          }}
+        >
+          <Search size={14} style={{ color: "#94a3b8" }} />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by asset or tranche..."
+            style={{
+              border: "none",
+              outline: "none",
+              fontSize: "0.85rem",
+              width: "100%",
+              background: "transparent",
+              color: "#0f172a",
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              style={{
+                border: "none",
+                background: "transparent",
+                cursor: "pointer",
+                color: "#94a3b8",
+                display: "flex",
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className={styles.assetGrid}>
-        {investments.map((inv: any) => (
-          <InvestmentCard key={inv.id} investment={inv} />
+        {filteredInvestments.map((inv: any, index: number) => (
+          <InvestmentCard
+            key={`${inv.id}-${inv.productId || "base"}-${index}`}
+            investment={inv}
+          />
         ))}
       </div>
     </div>

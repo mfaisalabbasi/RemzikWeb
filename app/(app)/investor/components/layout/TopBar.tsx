@@ -1,7 +1,7 @@
 "use client";
 
 import styles from "@/app/(app)/investor/styles/Topbar.module.css";
-import { FiBell, FiMenu, FiLogOut, FiUser } from "react-icons/fi";
+import { FiBell, FiMenu, FiLogOut, FiUser, FiRepeat } from "react-icons/fi";
 import Image from "next/image";
 import Logo from "@/public/finalrem.png";
 import Link from "next/link";
@@ -11,6 +11,8 @@ interface TopbarProps {
   onLogout?: () => void;
   username?: string;
   notificationsCount?: number;
+  canSwitchToPartner?: boolean;
+  onSwitchToPartner?: () => void;
 }
 
 export default function Topbar({
@@ -18,6 +20,8 @@ export default function Topbar({
   onLogout,
   username,
   notificationsCount = 0,
+  canSwitchToPartner = false,
+  onSwitchToPartner,
 }: TopbarProps) {
   return (
     <header className={styles.topbar}>
@@ -44,6 +48,29 @@ export default function Topbar({
       </div>
 
       <div className={styles.rightSection}>
+        {canSwitchToPartner && onSwitchToPartner && (
+          <button
+            type="button"
+            onClick={onSwitchToPartner}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "6px 10px",
+              borderRadius: 8,
+              border: "1px solid rgba(5, 150, 105, 0.35)",
+              background: "rgba(5, 150, 105, 0.08)",
+              color: "#047857",
+              fontSize: 12,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <FiRepeat size={13} />
+            <span>Partner Workspace</span>
+          </button>
+        )}
+
         <Link
           href="/investor/notification"
           className={styles.notificationBtn}

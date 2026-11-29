@@ -7,55 +7,62 @@ import { useAlert } from "@/app/integrations/Alert/AlertContext";
 import remzik from "../../../../public/remzik.png";
 import { Camera, RefreshCw } from "lucide-react";
 
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
 export default function ProfileAvatar({ avatar, setProfile }: any) {
   const fileRef = useRef<HTMLInputElement>(null);
   const { showAlert } = useAlert();
 
-  const isUpdating = useRef(false);
-  const [displaySrc, setDisplaySrc] = useState(avatar);
+  const [displaySrc, setDisplaySrc] = useState<string>(avatar || remzik.src);
   const [isProcessing, setIsProcessing] = useState(false);
 
   useEffect(() => {
-    if (!isUpdating.current) {
-      setDisplaySrc(avatar);
+    if (!isProcessing) {
+      setDisplaySrc(avatar || remzik.src);
     }
-  }, [avatar]);
+  }, [avatar, isProcessing]);
 
   const handleUpload = async (file: File) => {
+    if (!ALLOWED_MIME_TYPES.includes(file.type)) {
+      showAlert("error", "Only PNG, JPG, or WEBP images are supported.");
+      return;
+    }
+
+    if (file.size > MAX_AVATAR_BYTES) {
+      showAlert("error", "File size must be 5MB or less.");
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
     try {
-      isUpdating.current = true;
       setIsProcessing(true);
+      setDisplaySrc(objectUrl);
 
-      const blobUrl = URL.createObjectURL(file);
-      setDisplaySrc(blobUrl);
+      const response: any = await uploadAvatar(file);
+      const serverUrl = response?.avatarUrl || response?.url || avatar;
 
-      const response = await uploadAvatar(file);
-      const serverUrl = response?.avatarUrl || avatar;
+      if (serverUrl) {
+        setProfile((prev: any) => ({ ...prev, avatar: serverUrl }));
+        const bustedUrl = `${serverUrl}${serverUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
+        setDisplaySrc(bustedUrl);
+      }
 
-      setProfile((prev: any) => ({ ...prev, avatar: serverUrl }));
-
-      setTimeout(() => {
-        const finalUrlWithBuster = `${serverUrl}${serverUrl.includes("?") ? "&" : "?"}v=${Date.now()}`;
-        setDisplaySrc(finalUrlWithBuster);
-
-        setTimeout(() => {
-          isUpdating.current = false;
-          setIsProcessing(false);
-          showAlert("success", "Avatar updated successfully!");
-        }, 500);
-      }, 2500);
+      showAlert("success", "Avatar updated successfully!");
     } catch (err) {
       console.error(err);
-      isUpdating.current = false;
-      setIsProcessing(false);
-      setDisplaySrc(avatar);
+      setDisplaySrc(avatar || remzik.src);
       showAlert("error", "Upload failed. Please try again.");
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+      setIsProcessing(false);
+      if (fileRef.current) fileRef.current.value = "";
     }
   };
 
   return (
     <div className={styles.card}>
-      <h3 className={styles.cardTitle}>Corporate Avatar</h3>
+      <h3 className={styles.cardTitle}>Entity / Member Avatar</h3>
       <div className={styles.avatarWrapper}>
         <div className={styles.avatarContainer}>
           <img
@@ -68,21 +75,23 @@ export default function ProfileAvatar({ avatar, setProfile }: any) {
           {isProcessing && (
             <div className={styles.loaderOverlay}>
               <RefreshCw size={20} className={styles.spinIcon} />
-              <span>Processing...</span>
+              <span>Uploading...</span>
             </div>
           )}
         </div>
 
         <div className={styles.avatarInfo}>
           <p className={styles.avatarHint}>
-            Recommended square image, PNG or JPG under 5MB.
+            Square PNG, JPG, or WEBP under 5MB.
           </p>
           <button
+            type="button"
             className={styles.uploadBtn}
             onClick={() => fileRef.current?.click()}
             disabled={isProcessing}
           >
-            <Camera size={14} /> Change Avatar
+            <Camera size={14} />{" "}
+            {isProcessing ? "Uploading..." : "Change Avatar"}
           </button>
         </div>
       </div>
@@ -91,7 +100,7 @@ export default function ProfileAvatar({ avatar, setProfile }: any) {
         type="file"
         ref={fileRef}
         hidden
-        accept="image/*"
+        accept="image/png,image/jpeg,image/webp"
         onChange={(e) => {
           if (e.target.files?.[0]) handleUpload(e.target.files[0]);
         }}

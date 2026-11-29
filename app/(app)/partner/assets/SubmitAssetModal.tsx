@@ -8,11 +8,13 @@ import { z } from "zod";
 import styles from "./styles/SubmitAssetModal.module.css";
 import Alert from "@/app/integrations/Alert/Alert";
 import { X } from "lucide-react";
-import { submitAsset } from "@/app/integrations/api/asset"; // 👈 Centralized API helper
+import { submitAsset } from "@/app/integrations/api/asset";
 
 type AssetFormData = z.infer<typeof assetSchema>;
 
 interface Props {
+  currency?: string;
+  onSuccess?: () => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -50,7 +52,11 @@ const getFriendlyErrorMessage = (rawMessage: string): string => {
   );
 };
 
-export default function SubmitAssetModal({ onClose }: Props) {
+export default function SubmitAssetModal({
+  currency = "SAR",
+  onSuccess,
+  onClose,
+}: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -78,17 +84,16 @@ export default function SubmitAssetModal({ onClose }: Props) {
     setError("");
     setSuccess("");
 
-    // Explicit client-side file guardrails
     if (!data.galleryImages || data.galleryImages.length === 0) {
-      setError("Please upload at least one gallery image.");
+      setError("Please upload at least one property image.");
       return;
     }
     if (!data.legalDocuments || data.legalDocuments.length === 0) {
-      setError("Please upload the required legal documents.");
+      setError("Please upload ownership / legal diligence documents.");
       return;
     }
     if (!data.financialDocuments || data.financialDocuments.length === 0) {
-      setError("Please upload the required financial documents.");
+      setError("Please upload valuation / financial diligence documents.");
       return;
     }
 
@@ -96,32 +101,48 @@ export default function SubmitAssetModal({ onClose }: Props) {
 
     try {
       const formData = new FormData();
-      formData.append("title", data.title);
+      formData.append("title", data.title.trim());
       formData.append("type", data.type);
-      formData.append("description", data.description);
-      formData.append("totalValue", data.totalValue);
-      formData.append("location", data.location);
-      formData.append("expectedYield", data.expectedYield);
-      formData.append("rentalIncome", data.rentalIncome);
-      formData.append("assetSize", data.assetSize);
-      formData.append("tokenSupply", data.tokenSupply);
+      formData.append("description", data.description.trim());
+      formData.append("totalValue", String(data.totalValue));
 
-      // Append multi-file elements securely
+      if (data.location?.trim()) {
+        formData.append("location", data.location.trim());
+      }
+      if (
+        data.rentalIncome !== undefined &&
+        data.rentalIncome !== null &&
+        String(data.rentalIncome).trim() !== ""
+      ) {
+        formData.append("rentalIncome", String(data.rentalIncome));
+      }
+      if (
+        data.assetSize !== undefined &&
+        data.assetSize !== null &&
+        String(data.assetSize).trim() !== ""
+      ) {
+        formData.append("assetSize", String(data.assetSize));
+      }
+
       appendFiles(formData, "galleryImages", data.galleryImages);
       appendFiles(formData, "legalDocuments", data.legalDocuments);
       appendFiles(formData, "financialDocuments", data.financialDocuments);
       appendFiles(formData, "otherDocuments", data.otherDocuments);
 
-      // Call centralized Axios helper
       await submitAsset(formData);
 
-      setSuccess("Asset submitted successfully to institutional queue.");
+      if (onSuccess) {
+        await onSuccess();
+      }
+
+      setSuccess(
+        "Real-estate asset submitted for due diligence. Once approved, you can structure investment products against it.",
+      );
       setTimeout(() => {
         onClose();
       }, 1200);
     } catch (err: any) {
       console.error("Asset Submission Error:", err);
-      // Extract backend error message cleanly through Axios response error structure
       const serverMsg =
         err.response?.data?.message || err.message || "Submission error";
       setError(getFriendlyErrorMessage(serverMsg));
@@ -133,12 +154,13 @@ export default function SubmitAssetModal({ onClose }: Props) {
   return (
     <div className={styles.overlay}>
       <div className={styles.modal}>
-        {/* STICKY HEADER */}
         <div className={styles.header}>
           <div>
-            <h3>Submit New Asset Vault</h3>
+            <h3>Onboard Real-Estate Asset</h3>
             <span className={styles.modalSub}>
-              Configure tokenized real-world asset parameters
+              Register property profile, valuation &amp; diligence records
+              (yield, offering structure, and token supply are configured per
+              investment product)
             </span>
           </div>
           <button className={styles.closeBtn} onClick={onClose} type="button">
@@ -146,7 +168,6 @@ export default function SubmitAssetModal({ onClose }: Props) {
           </button>
         </div>
 
-        {/* STICKY ALERT CONTAINER */}
         <div className={styles.stickyAlertContainer}>
           {error && (
             <Alert type="error" message={error} onClose={() => setError("")} />
@@ -163,10 +184,10 @@ export default function SubmitAssetModal({ onClose }: Props) {
         <form className={styles.form} onSubmit={handleSubmit(onSubmit)}>
           <div className={styles.formGrid}>
             <label>
-              Asset Title
+              Property / Asset Title
               <input
                 {...register("title")}
-                placeholder="e.g. Al-Olaya Commercial Tower"
+                placeholder="e.g. Commercial Tower — North District"
               />
               {errors.title && (
                 <span className={styles.error}>{errors.title.message}</span>
@@ -174,7 +195,7 @@ export default function SubmitAssetModal({ onClose }: Props) {
             </label>
 
             <label>
-              Asset Type
+              Property Type
               <select {...register("type")}>
                 <option value="">Select Category</option>
                 <option value="RESIDENTIAL">Residential</option>
@@ -188,10 +209,10 @@ export default function SubmitAssetModal({ onClose }: Props) {
           </div>
 
           <label>
-            Description & Highlights
+            Property Summary &amp; Due Diligence Notes
             <textarea
               {...register("description")}
-              placeholder="Provide institutional summary of the asset..."
+              placeholder="Summarize property fundamentals, occupancy, and diligence readiness..."
             />
             {errors.description && (
               <span className={styles.error}>{errors.description.message}</span>
@@ -200,7 +221,7 @@ export default function SubmitAssetModal({ onClose }: Props) {
 
           <div className={styles.formGrid}>
             <label>
-              Total Asset Value (SAR)
+              Appraised / Total Asset Value ({currency})
               <input
                 type="number"
                 {...register("totalValue")}
@@ -217,7 +238,7 @@ export default function SubmitAssetModal({ onClose }: Props) {
               Location
               <input
                 {...register("location")}
-                placeholder="Riyadh, Saudi Arabia"
+                placeholder="Financial District, Metro City"
               />
               {errors.location && (
                 <span className={styles.error}>{errors.location.message}</span>
@@ -225,24 +246,9 @@ export default function SubmitAssetModal({ onClose }: Props) {
             </label>
           </div>
 
-          <div className={styles.formGridTriple}>
+          <div className={styles.formGrid}>
             <label>
-              Expected Yield %
-              <input
-                type="number"
-                step="0.1"
-                {...register("expectedYield")}
-                placeholder="12.5"
-              />
-              {errors.expectedYield && (
-                <span className={styles.error}>
-                  {errors.expectedYield.message}
-                </span>
-              )}
-            </label>
-
-            <label>
-              Annual Rental Income
+              Annual Gross Income ({currency})
               <input
                 type="number"
                 {...register("rentalIncome")}
@@ -256,7 +262,7 @@ export default function SubmitAssetModal({ onClose }: Props) {
             </label>
 
             <label>
-              Asset Size (sqft)
+              Gross Area (sqft)
               <input
                 type="number"
                 {...register("assetSize")}
@@ -268,40 +274,28 @@ export default function SubmitAssetModal({ onClose }: Props) {
             </label>
           </div>
 
-          <label>
-            Token Supply
-            <input
-              type="number"
-              {...register("tokenSupply")}
-              placeholder="500000"
-            />
-            {errors.tokenSupply && (
-              <span className={styles.error}>{errors.tokenSupply.message}</span>
-            )}
-          </label>
-
           <div className={styles.fileSectionTitle}>
-            Required Verification Documentation
+            Property &amp; Diligence Documentation
           </div>
 
           <div className={styles.fileGrid}>
             <label className={styles.fileBox}>
-              <span>Gallery Images *</span>
+              <span>Property Images *</span>
               <input type="file" multiple {...register("galleryImages")} />
             </label>
 
             <label className={styles.fileBox}>
-              <span>Legal Documents *</span>
+              <span>Title &amp; Legal Docs *</span>
               <input type="file" multiple {...register("legalDocuments")} />
             </label>
 
             <label className={styles.fileBox}>
-              <span>Financial Documents *</span>
+              <span>Valuation &amp; Financials *</span>
               <input type="file" multiple {...register("financialDocuments")} />
             </label>
 
             <label className={styles.fileBox}>
-              <span>Other Supporting Docs</span>
+              <span>Additional Diligence Docs</span>
               <input type="file" multiple {...register("otherDocuments")} />
             </label>
           </div>
@@ -311,9 +305,7 @@ export default function SubmitAssetModal({ onClose }: Props) {
             className={styles.submitBtn}
             disabled={submitting}
           >
-            {submitting
-              ? "Securing & Submitting..."
-              : "Submit Asset for Approval"}
+            {submitting ? "Submitting Asset..." : "Submit Asset for Diligence"}
           </button>
         </form>
       </div>

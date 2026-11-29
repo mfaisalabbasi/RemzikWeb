@@ -2,6 +2,7 @@
 
 import { Wallet, Lock, ShieldCheck, TrendingUp } from "lucide-react";
 import styles from "./Wallet.module.css";
+import { formatCurrency } from "@/app/integrations/utils/currency";
 
 interface WalletSummaryProps {
   data: {
@@ -12,28 +13,36 @@ interface WalletSummaryProps {
     balance: number;
   };
   role?: "INVESTOR" | "PARTNER";
+  currency?: string;
 }
 
 export default function WalletSummary({
   data,
   role = "INVESTOR",
+  currency = "SAR",
 }: WalletSummaryProps) {
   const isPartner = role === "PARTNER";
-  const totalValue = (data?.availableBalance || 0) + (data?.lockedBalance || 0);
+  const available = Math.max(0, Number(data?.availableBalance) || 0);
+  const locked = Math.max(0, Number(data?.lockedBalance) || 0);
+  const pendingPayout = Math.max(0, Number(data?.pendingPayout) || 0);
+  const totalEarned = Math.max(0, Number(data?.totalEarned) || 0);
+  const totalValue = available + locked;
 
   const summaryCards = [
     {
       label: "Available Funds",
-      value: `SAR ${(data?.availableBalance || 0).toLocaleString()}`,
+      value: formatCurrency(available, currency),
       icon: <Wallet size={18} color="#059669" />,
       highlight: true,
       description: isPartner
-        ? "Settled revenue ready for payout"
+        ? pendingPayout > 0
+          ? `Settled revenue • ${formatCurrency(pendingPayout, currency)} payout in-flight`
+          : "Settled revenue ready for payout"
         : "Ready to invest or withdraw",
     },
     {
       label: isPartner ? "Escrow (Incoming)" : "Locked (Escrow)",
-      value: `SAR ${(data?.lockedBalance || 0).toLocaleString()}`,
+      value: formatCurrency(locked, currency),
       icon: <Lock size={18} color="#d97706" />,
       highlight: false,
       isLocked: true,
@@ -43,14 +52,14 @@ export default function WalletSummary({
     },
     {
       label: isPartner ? "Account Liquidity" : "Total Portfolio",
-      value: `SAR ${totalValue.toLocaleString()}`,
+      value: formatCurrency(totalValue, currency),
       icon: <ShieldCheck size={18} color="#059669" />,
       highlight: false,
       description: "Combined value across all states",
     },
     {
       label: isPartner ? "Total Revenue" : "Total Earned",
-      value: `SAR ${(data?.totalEarned || 0).toLocaleString()}`,
+      value: formatCurrency(totalEarned, currency),
       icon: <TrendingUp size={18} color="#059669" />,
       highlight: false,
       description: isPartner

@@ -1,7 +1,16 @@
 "use client";
 
+import { useEffect } from "react";
 import styles from "./styles/DocumentDrawer.module.css";
-import { FiX, FiFileText, FiCalendar, FiTag, FiInfo } from "react-icons/fi";
+import {
+  FiX,
+  FiFileText,
+  FiCalendar,
+  FiTag,
+  FiInfo,
+  FiDownload,
+  FiLayers,
+} from "react-icons/fi";
 
 interface Props {
   open: boolean;
@@ -14,7 +23,19 @@ export default function DocumentDetailDrawer({
   onClose,
   document,
 }: Props) {
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
   if (!document) return null;
+
+  const hasValidUrl =
+    typeof document?.url === "string" && document.url.trim().length > 0;
 
   return (
     <>
@@ -36,6 +57,22 @@ export default function DocumentDetailDrawer({
             <h4>{document.title}</h4>
           </div>
 
+          {(document.assetName || document.trancheName) && (
+            <div className={styles.section}>
+              <span className={styles.label}>
+                <FiLayers
+                  size={12}
+                  style={{ display: "inline", marginRight: 4 }}
+                />{" "}
+                Asset &amp; Tranche Scope
+              </span>
+              <p className={styles.val}>
+                {document.assetName || "Asset"}
+                {document.trancheName ? ` — ${document.trancheName}` : ""}
+              </p>
+            </div>
+          )}
+
           <div className={styles.section}>
             <span className={styles.label}>
               <FiTag size={12} style={{ display: "inline", marginRight: 4 }} />{" "}
@@ -47,7 +84,9 @@ export default function DocumentDetailDrawer({
           <div className={styles.section}>
             <span className={styles.label}>Compliance Status</span>
             <p className={styles.val}>
-              <span className={styles.statusPill}>{document.status}</span>
+              <span className={styles.statusPill}>
+                {document.status || "Pending"}
+              </span>
             </p>
           </div>
 
@@ -65,13 +104,41 @@ export default function DocumentDetailDrawer({
           <div className={styles.section}>
             <span className={styles.label}>
               <FiInfo size={12} style={{ display: "inline", marginRight: 4 }} />{" "}
-              Description & Notes
+              Description &amp; Notes
             </span>
             <p className={styles.descVal}>
               {document.description ||
                 "No additional metadata logged for this asset document."}
             </p>
           </div>
+
+          {hasValidUrl && (
+            <div className={styles.section}>
+              <a
+                href={document.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                download={document.title}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "8px",
+                  width: "100%",
+                  padding: "10px 14px",
+                  borderRadius: "8px",
+                  backgroundColor: "#059669",
+                  color: "#ffffff",
+                  fontWeight: 600,
+                  fontSize: "13px",
+                  textDecoration: "none",
+                }}
+              >
+                <FiDownload size={15} />
+                Download Secure File
+              </a>
+            </div>
+          )}
         </div>
       </aside>
     </>

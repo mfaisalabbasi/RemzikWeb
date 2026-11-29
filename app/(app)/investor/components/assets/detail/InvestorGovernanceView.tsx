@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { useSearchParams } from "next/navigation";
 import { ethers } from "ethers";
 import {
   X,
@@ -17,6 +18,13 @@ import styles from "./Invest.module.css";
 interface Proposal {
   id: string;
   proposalId: number;
+  productId?: string | null;
+  trancheName?: string | null;
+  product?: {
+    id?: string;
+    productName?: string;
+    governanceAddress?: string;
+  } | null;
   description: string;
   status: "ACTIVE" | "PENDING" | "EXECUTED" | "LIQUIDATED";
   txHash?: string;
@@ -24,9 +32,34 @@ interface Proposal {
 
 interface InvestorGovernanceProps {
   asset: any;
+  selectedProductId?: string | null;
 }
 
-export const InvestorGovernanceView = ({ asset }: InvestorGovernanceProps) => {
+function normalizeTrancheName(
+  baseTitle: string,
+  rawTranche?: string | null,
+): string | null {
+  if (!rawTranche) return null;
+  const trimmed = rawTranche.trim();
+  if (!trimmed) return null;
+
+  for (const sep of [" — ", " – ", " - "]) {
+    const prefix = `${baseTitle}${sep}`;
+    if (trimmed.toLowerCase().startsWith(prefix.toLowerCase())) {
+      return trimmed.slice(prefix.length).trim() || trimmed;
+    }
+  }
+  return trimmed;
+}
+
+export const InvestorGovernanceView = ({
+  asset,
+  selectedProductId,
+}: InvestorGovernanceProps) => {
+  const searchParams = useSearchParams();
+  const queryProductId = searchParams?.get("productId") || null;
+  const activeProductId = selectedProductId || queryProductId || null;
+
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -39,10 +72,43 @@ export const InvestorGovernanceView = ({ asset }: InvestorGovernanceProps) => {
   const { userWalletAddress } = useAppWallet();
 
   const assetId = asset?.id || asset?._id;
-  const govAddress =
-    asset?.governanceAddress ||
-    asset?.governanceContract ||
-    asset?.governance_address;
+  const assetTitle = asset?.title || "Tokenized RWA Asset";
+
+  const { resolvedProductId, trancheName, govAddress } = useMemo(() => {
+    const products: any[] = Array.isArray(asset?.products)
+      ? asset.products
+      : [];
+
+    const explicitProduct = activeProductId
+      ? products.find((p) => String(p.id) === String(activeProductId))
+      : null;
+
+    const latestWithGov = [...products]
+      .filter((p) => Boolean(p.governanceAddress))
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt || 0).getTime() -
+          new Date(a.createdAt || 0).getTime(),
+      )[0];
+
+    const chosenProduct = explicitProduct || latestWithGov || null;
+
+    const address =
+      chosenProduct?.governanceAddress ||
+      asset?.governanceAddress ||
+      asset?.governanceContract ||
+      asset?.governance_address ||
+      undefined;
+
+    return {
+      resolvedProductId: chosenProduct?.id || activeProductId || null,
+      trancheName: normalizeTrancheName(
+        assetTitle,
+        chosenProduct?.productName || null,
+      ),
+      govAddress: address,
+    };
+  }, [asset, assetTitle, activeProductId]);
 
   const fetchProposals = useCallback(async () => {
     if (!assetId) {
@@ -59,7 +125,11 @@ export const InvestorGovernanceView = ({ asset }: InvestorGovernanceProps) => {
     const normalizedBase = rawBase.endsWith("/api")
       ? rawBase
       : `${rawBase}/api`;
-    const apiUrl = `${normalizedBase}/governance/${assetId}/proposals`;
+
+    const query = resolvedProductId
+      ? `?productId=${encodeURIComponent(resolvedProductId)}`
+      : "";
+    const apiUrl = `${normalizedBase}/governance/${assetId}/proposals${query}`;
 
     try {
       const res = await fetch(apiUrl);
@@ -75,7 +145,7 @@ export const InvestorGovernanceView = ({ asset }: InvestorGovernanceProps) => {
     } finally {
       setLoading(false);
     }
-  }, [assetId]);
+  }, [assetId, resolvedProductId]);
 
   useEffect(() => {
     fetchProposals();
@@ -178,6 +248,9 @@ export const InvestorGovernanceView = ({ asset }: InvestorGovernanceProps) => {
         `&contractAddress=${encodeURIComponent(govAddress)}` +
         `&autoAuth=true`;
 
+      if (resolvedProductId) {
+        url += `&productId=${encodeURIComponent(resolvedProductId)}`;
+      }
       if (userWalletAddress) {
         url += `&walletAddress=${encodeURIComponent(userWalletAddress)}`;
       }
@@ -218,11 +291,17 @@ export const InvestorGovernanceView = ({ asset }: InvestorGovernanceProps) => {
               }}
             >
               <Scale size={12} color="#059669" />
-              <span>DAO Module</span>
+              <span>DAO Module{trancheName ? ` • ${trancheName}` : ""}</span>
             </div>
-            <h3 className={styles.title}>Asset Governance</h3>
+            <h3 className={styles.title}>
+              {trancheName ? `${trancheName} Governance` : "Asset Governance"}
+            </h3>
             <p className={styles.subtitle}>
-              Participate in operational and emergency decisions for this vault.
+              Participate in operational and emergency decisions for{" "}
+              {trancheName
+                ? `the ${trancheName} tranche of ${assetTitle}`
+                : "this vault"}
+              .
             </p>
           </div>
           <span className={styles.statusBadge}>
@@ -254,13 +333,43 @@ export const InvestorGovernanceView = ({ asset }: InvestorGovernanceProps) => {
               const targetId = Number(p.proposalId);
               const isPendingOrActive =
                 p.status === "ACTIVE" || p.status === "PENDING";
+              const proposalTranche = normalizeTrancheName(
+                assetTitle,
+                p.trancheName || p.product?.productName || trancheName,
+              );
 
               return (
-                <div key={p.id || targetId} className={styles.proposalCard}>
+                <div
+                  key={`${p.id || targetId}-${p.productId || "base"}`}
+                  className={styles.proposalCard}
+                >
                   <div className={styles.proposalHeader}>
-                    <span className={styles.proposalId}>
-                      Proposal #{targetId}
-                    </span>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span className={styles.proposalId}>
+                        Proposal #{targetId}
+                      </span>
+                      {proposalTranche && (
+                        <span
+                          style={{
+                            fontSize: "0.7rem",
+                            fontWeight: 700,
+                            color: "#059669",
+                            background: "#ecfdf5",
+                            padding: "2px 8px",
+                            borderRadius: "6px",
+                          }}
+                        >
+                          {proposalTranche}
+                        </span>
+                      )}
+                    </div>
                     <span className={styles.statusBadge}>{p.status}</span>
                   </div>
                   <p className={styles.proposalDesc}>{p.description}</p>

@@ -18,11 +18,31 @@ interface InvestmentCardProps {
     id: string;
     assetId?: string;
     assetTitle?: string;
+    productId?: string | null;
+    productName?: string | null;
+    trancheName?: string | null;
     amountInvested: number | string;
     roi?: number;
     status: string;
     image?: string;
   };
+}
+
+function normalizeTrancheName(
+  baseTitle: string,
+  rawTranche?: string | null,
+): string | null {
+  if (!rawTranche) return null;
+  const trimmed = rawTranche.trim();
+  if (!trimmed) return null;
+
+  for (const sep of [" — ", " – ", " - "]) {
+    const prefix = `${baseTitle}${sep}`;
+    if (trimmed.toLowerCase().startsWith(prefix.toLowerCase())) {
+      return trimmed.slice(prefix.length).trim() || trimmed;
+    }
+  }
+  return trimmed;
 }
 
 export default function InvestmentCard({ investment }: InvestmentCardProps) {
@@ -75,15 +95,30 @@ export default function InvestmentCard({ investment }: InvestmentCardProps) {
   const effectiveStatus = liveDbStatus || propEffectiveStatus;
   const statusKey = effectiveStatus.toLowerCase();
 
-  const { assetTitle = "Asset", amountInvested, roi, image } = investment;
+  const {
+    assetTitle = "Asset",
+    productId,
+    productName,
+    trancheName,
+    amountInvested,
+    roi,
+    image,
+  } = investment;
 
-  // 🚀 Resolve target asset ID for navigation
+  const cleanTrancheName = normalizeTrancheName(
+    assetTitle,
+    trancheName || productName,
+  );
+
+  // 🚀 Resolve target asset ID + optional productId query param for navigation
   const targetAssetId = investment.assetId || investment.id;
 
   const handleNavigateToAsset = () => {
-    if (targetAssetId) {
-      router.push(`/investor/assets/${targetAssetId}`);
-    }
+    if (!targetAssetId) return;
+    const query = productId
+      ? `?productId=${encodeURIComponent(productId)}`
+      : "";
+    router.push(`/investor/assets/${targetAssetId}${query}`);
   };
 
   return (
@@ -102,9 +137,24 @@ export default function InvestmentCard({ investment }: InvestmentCardProps) {
 
       <div className={styles.cardDetails}>
         <div className={styles.cardHeader}>
-          <h4 onClick={handleNavigateToAsset} style={{ cursor: "pointer" }}>
-            {assetTitle}
-          </h4>
+          <div>
+            <h4 onClick={handleNavigateToAsset} style={{ cursor: "pointer" }}>
+              {assetTitle}
+            </h4>
+            {cleanTrancheName && (
+              <span
+                style={{
+                  display: "inline-block",
+                  marginTop: "2px",
+                  fontSize: "0.72rem",
+                  fontWeight: 700,
+                  color: "#059669",
+                }}
+              >
+                Tranche: {cleanTrancheName}
+              </span>
+            )}
+          </div>
           <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
             <span
               className={`${styles.statusDot} ${styles[statusKey] || styles.pending}`}
