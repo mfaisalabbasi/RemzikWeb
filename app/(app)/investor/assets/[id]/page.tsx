@@ -61,6 +61,12 @@ interface ApiAsset {
   products?: ApiProductTranche[];
 }
 
+const formatSar = (value: number) =>
+  `SAR ${value.toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
 export default function AssetDetailPage() {
   const params = useParams();
   const searchParams = useSearchParams();
@@ -87,11 +93,9 @@ export default function AssetDetailPage() {
         const fromQuery = queryProductId
           ? list.find((p) => String(p.id) === String(queryProductId))
           : undefined;
-        const preferred =
-          fromQuery ||
-          list.find((p) => p.offeringStatus === "ACTIVE" || !!p.tokenAddress) ||
-          list[0];
-        setSelectedProductId(preferred?.id || "");
+        // Default to the first tranche (e.g. Tranche 1) unless a specific productId is requested
+        const initialTranche = fromQuery || list[0];
+        setSelectedProductId(initialTranche?.id || "");
       })
       .catch((err) => {
         console.error("Asset fetch error:", err);
@@ -134,6 +138,11 @@ export default function AssetDetailPage() {
     activeProduct?.treasuryAddress || asset.treasuryAddress || undefined;
   const symbol = activeProduct?.symbol || asset.symbol || "REMZ";
 
+  const activeStructureLabel =
+    activeProduct?.offeringStructure || "Structured Product";
+  const activeTrancheName = activeProduct?.productName || "Primary Tranche";
+  const activeOfferingStatus = activeProduct?.offeringStatus || "DRAFT";
+
   const uiData = {
     title: asset.title,
     location: asset.location || "Saudi Arabia",
@@ -165,54 +174,227 @@ export default function AssetDetailPage() {
       />
 
       {products.length > 0 && (
-        <div
+        <section
+          aria-label="Choose Investment Tranche"
           style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-            padding: "14px 18px",
-            marginBottom: "16px",
-            borderRadius: "12px",
-            background: "#f8fafc",
+            padding: "18px 20px",
+            marginBottom: "18px",
+            borderRadius: "16px",
+            backgroundColor: "#ffffff",
             border: "1px solid #e2e8f0",
+            boxShadow: "0 4px 20px rgba(15, 23, 42, 0.04)",
           }}
         >
-          <div>
-            <div
-              style={{ fontSize: "12px", fontWeight: 700, color: "#0f172a" }}
-            >
-              Structured Investment Tranche
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              marginBottom: "14px",
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  letterSpacing: "0.06em",
+                  textTransform: "uppercase",
+                  color: "#475569",
+                  marginBottom: "4px",
+                }}
+              >
+                Choose Investment Tranche & Structure
+              </div>
+              <div
+                style={{
+                  fontSize: "15px",
+                  fontWeight: 700,
+                  color: "#0f172a",
+                }}
+              >
+                Selected:{" "}
+                <span style={{ color: "#047857" }}>{activeTrancheName}</span>
+                <span
+                  style={{
+                    marginLeft: "8px",
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    backgroundColor: "#ecfdf5",
+                    color: "#065f46",
+                    border: "1px solid #a7f3d0",
+                  }}
+                >
+                  {activeStructureLabel}
+                </span>
+              </div>
             </div>
-            <div style={{ fontSize: "12px", color: "#64748b" }}>
-              {activeProduct?.offeringStructure || "Structured Product"} •
-              Legal: {activeProduct?.legalReviewStatus || "PENDING_REVIEW"} •
-              Shariah: {activeProduct?.shariahReviewStatus || "PENDING_REVIEW"}{" "}
-              - Status: {activeProduct?.offeringStatus || "DRAFT"}
+
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "8px",
+                fontSize: "12px",
+                color: "#334155",
+              }}
+            >
+              <span
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: "8px",
+                  backgroundColor: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  fontWeight: 600,
+                }}
+              >
+                Status: {activeOfferingStatus}
+              </span>
+              <span
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: "8px",
+                  backgroundColor: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                }}
+              >
+                Legal: {activeProduct?.legalReviewStatus || "PENDING_REVIEW"}
+              </span>
+              <span
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: "8px",
+                  backgroundColor: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                }}
+              >
+                Shariah:{" "}
+                {activeProduct?.shariahReviewStatus || "PENDING_REVIEW"}
+              </span>
             </div>
           </div>
 
-          <select
-            value={activeProduct?.id || ""}
-            onChange={(e) => setSelectedProductId(e.target.value)}
+          <div
             style={{
-              padding: "8px 12px",
-              borderRadius: "8px",
-              border: "1px solid #cbd5e1",
-              backgroundColor: "#ffffff",
-              color: "#0f172a",
-              fontSize: "13px",
-              fontWeight: 600,
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))",
+              gap: "12px",
             }}
           >
-            {products.map((prod) => (
-              <option key={prod.id} value={prod.id}>
-                {prod.productName || prod.id} ({prod.offeringStatus || "DRAFT"})
-              </option>
-            ))}
-          </select>
-        </div>
+            {products.map((prod, index) => {
+              const isSelected = activeProduct?.id === prod.id;
+              const status = prod.offeringStatus || "DRAFT";
+              const isActive = status === "ACTIVE";
+              const prodMin =
+                Number(prod.minimumInvestment) ||
+                (Number(prod.unitPrice) > 0 ? Number(prod.unitPrice) : 0);
+              const prodYield = prod.expectedYield ?? asset.expectedYield ?? 8;
+              const prodDuration = prod.durationMonths ?? asset.tenure ?? 12;
+
+              return (
+                <button
+                  key={prod.id}
+                  type="button"
+                  onClick={() => setSelectedProductId(prod.id)}
+                  aria-pressed={isSelected}
+                  style={{
+                    textAlign: "left",
+                    padding: "14px 16px",
+                    borderRadius: "12px",
+                    cursor: "pointer",
+                    transition: "all 150ms ease",
+                    backgroundColor: isSelected ? "#f0fdf4" : "#f8fafc",
+                    border: isSelected
+                      ? "2px solid #059669"
+                      : "1px solid #e2e8f0",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      marginBottom: "6px",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "11px",
+                        fontWeight: 700,
+                        color: isSelected ? "#047857" : "#64748b",
+                      }}
+                    >
+                      TRANCHE {index + 1}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: "11px",
+                        fontWeight: 700,
+                        padding: "2px 8px",
+                        borderRadius: "999px",
+                        backgroundColor: isActive ? "#dcfce7" : "#f1f5f9",
+                        color: isActive ? "#166534" : "#475569",
+                      }}
+                    >
+                      {status}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: "14px",
+                      fontWeight: 700,
+                      color: "#0f172a",
+                      marginBottom: "4px",
+                    }}
+                  >
+                    {prod.productName || `Tranche ${index + 1}`}
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      color: isSelected ? "#065f46" : "#475569",
+                      marginBottom: "10px",
+                    }}
+                  >
+                    Structure: {prod.offeringStructure || "Structured Product"}
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      paddingTop: "8px",
+                      borderTop: "1px solid rgba(148, 163, 184, 0.25)",
+                      fontSize: "12px",
+                      color: "#1e293b",
+                    }}
+                  >
+                    <span>
+                      Yield: <strong>{prodYield}%</strong>
+                    </span>
+                    <span>
+                      Term: <strong>{prodDuration}m</strong>
+                    </span>
+                    {prodMin > 0 && (
+                      <span>
+                        Min: <strong>{formatSar(prodMin)}</strong>
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       <OnChainTelemetryBar
@@ -226,10 +408,7 @@ export default function AssetDetailPage() {
         <AssetStatsBar
           roi={`${uiData.roi}%`}
           tenure={`${uiData.tenure} Months`}
-          minInvest={`SAR ${uiData.minInvest.toLocaleString(undefined, {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          })}`}
+          minInvest={formatSar(uiData.minInvest)}
           type={uiData.type}
           risk={uiData.risk}
         />

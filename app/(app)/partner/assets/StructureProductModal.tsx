@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import React, { useMemo, useState } from "react";
 import styles from "./styles/SubmitAssetModal.module.css";
 import Alert from "@/app/integrations/Alert/Alert";
 import { X } from "lucide-react";
@@ -38,6 +38,41 @@ interface Props {
   onClose: () => void;
 }
 
+const sectionLabelStyle: React.CSSProperties = {
+  fontSize: "11px",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  color: "#64748b",
+  marginBottom: "8px",
+};
+
+const numericInputStyle: React.CSSProperties = {
+  fontVariantNumeric: "tabular-nums",
+};
+
+function getGatePillStyle(status: ReviewGateStatus): React.CSSProperties {
+  if (status === "APPROVED") {
+    return {
+      backgroundColor: "#ecfdf5",
+      color: "#047857",
+      border: "1px solid #a7f3d0",
+    };
+  }
+  if (status === "REJECTED") {
+    return {
+      backgroundColor: "#fef2f2",
+      color: "#b91c1c",
+      border: "1px solid #fecaca",
+    };
+  }
+  return {
+    backgroundColor: "#fffbeb",
+    color: "#b45309",
+    border: "1px solid #fde68a",
+  };
+}
+
 export default function StructureProductModal({
   asset,
   currency = "SAR",
@@ -56,7 +91,7 @@ export default function StructureProductModal({
     String(existingProduct?.minimumInvestment ?? 10000),
   );
   const [targetRaise, setTargetRaise] = useState<string>(
-    String(existingProduct?.targetRaise ?? (asset.target || 1000000)),
+    String(existingProduct?.targetRaise ?? asset.target ?? 1000000),
   );
   const [tokenSupply, setTokenSupply] = useState<string>(
     String(existingProduct?.tokenSupply ?? 1000),
@@ -65,7 +100,7 @@ export default function StructureProductModal({
     String(existingProduct?.durationMonths ?? 24),
   );
   const [expectedYield, setExpectedYield] = useState<string>(
-    String(existingProduct?.expectedYield ?? (asset.roi || 10)),
+    String(existingProduct?.expectedYield ?? asset.roi ?? 10),
   );
   const [managementFeePercent, setManagementFeePercent] = useState<string>(
     String(existingProduct?.managementFeePercent ?? 1.5),
@@ -91,8 +126,21 @@ export default function StructureProductModal({
   const canPublishOffering =
     legalReviewStatus === "APPROVED" && shariahReviewStatus === "APPROVED";
 
-  const parsedTarget = Number(targetRaise) || 0;
-  const parsedSupply = Number(tokenSupply) || 0;
+  const parsedTarget = useMemo(() => {
+    const val = Number(targetRaise);
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  }, [targetRaise]);
+
+  const parsedSupply = useMemo(() => {
+    const val = Number(tokenSupply);
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  }, [tokenSupply]);
+
+  const parsedMinInv = useMemo(() => {
+    const val = Number(minimumInvestment);
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  }, [minimumInvestment]);
+
   const estimatedUnitPrice =
     parsedTarget > 0 && parsedSupply > 0 ? parsedTarget / parsedSupply : 0;
 
@@ -184,13 +232,32 @@ export default function StructureProductModal({
 
   return (
     <div className={styles.overlay}>
-      <div className={styles.modal}>
-        <div className={styles.header}>
+      <div
+        className={styles.modal}
+        style={{
+          borderRadius: "14px",
+          border: "1px solid #e2e8f0",
+          backgroundColor: "#ffffff",
+        }}
+      >
+        <div
+          className={styles.header}
+          style={{
+            borderBottom: "1px solid #e2e8f0",
+            paddingBottom: "14px",
+          }}
+        >
           <div>
-            <h3>Structure Investment Product</h3>
-            <span className={styles.modalSub}>
-              Underlying Asset: <strong>{asset.name}</strong> ({asset.type}) •
-              Currency: {currency}
+            <div style={sectionLabelStyle}>Tranche Structuring</div>
+            <h3 style={{ margin: 0, color: "#0f172a" }}>
+              Structure Investment Product
+            </h3>
+            <span
+              className={styles.modalSub}
+              style={{ display: "block", marginTop: "4px", color: "#475569" }}
+            >
+              Asset: <strong>{asset.name}</strong> ({asset.type}) &bull;
+              Settlement: <strong>{currency}</strong>
             </span>
           </div>
           <button
@@ -198,6 +265,7 @@ export default function StructureProductModal({
             onClick={onClose}
             type="button"
             disabled={submitting}
+            aria-label="Close modal"
           >
             <X size={18} />
           </button>
@@ -217,14 +285,14 @@ export default function StructureProductModal({
           {!canPublishOffering && (
             <Alert
               type="info"
-              message="Offering publication is gated until both Legal Review and Islamic Finance (Shariah) Review are marked Approved."
+              message="Tranche issuance remains gated until both Legal Review and Islamic Finance (Shariah) Review are marked Approved."
             />
           )}
         </div>
 
         <form className={styles.form} onSubmit={handleSubmit}>
           <div className={styles.formGrid}>
-            <label>
+            <label style={{ color: "#0f172a", fontWeight: 600 }}>
               Investment Product Name
               <input
                 value={productName}
@@ -233,8 +301,8 @@ export default function StructureProductModal({
               />
             </label>
 
-            <label>
-              Shariah / Offering Structure
+            <label style={{ color: "#0f172a", fontWeight: 600 }}>
+              Islamic Finance Structure
               <select
                 value={offeringStructure}
                 onChange={(e) =>
@@ -253,32 +321,35 @@ export default function StructureProductModal({
           </div>
 
           <div className={styles.formGridTriple}>
-            <label>
-              Min Investment ({currency})
+            <label style={{ color: "#0f172a", fontWeight: 600 }}>
+              Min Ticket ({currency})
               <input
                 type="number"
                 min={1}
+                style={numericInputStyle}
                 value={minimumInvestment}
                 onChange={(e) => setMinimumInvestment(e.target.value)}
               />
             </label>
 
-            <label>
-              Target Offering ({currency})
+            <label style={{ color: "#0f172a", fontWeight: 600 }}>
+              Target Raise ({currency})
               <input
                 type="number"
                 min={1}
+                style={numericInputStyle}
                 value={targetRaise}
                 onChange={(e) => setTargetRaise(e.target.value)}
               />
             </label>
 
-            <label>
+            <label style={{ color: "#0f172a", fontWeight: 600 }}>
               Token Supply
               <input
                 type="number"
                 min={1}
                 step="any"
+                style={numericInputStyle}
                 value={tokenSupply}
                 onChange={(e) => setTokenSupply(e.target.value)}
               />
@@ -286,23 +357,25 @@ export default function StructureProductModal({
           </div>
 
           <div className={styles.formGrid}>
-            <label>
+            <label style={{ color: "#0f172a", fontWeight: 600 }}>
               Tenor / Duration (Months)
               <input
                 type="number"
                 min={1}
                 step={1}
+                style={numericInputStyle}
                 value={durationMonths}
                 onChange={(e) => setDurationMonths(e.target.value)}
               />
             </label>
 
-            <label>
+            <label style={{ color: "#0f172a", fontWeight: 600 }}>
               Indicative Yield (% APY)
               <input
                 type="number"
                 min={0}
                 step="0.1"
+                style={numericInputStyle}
                 value={expectedYield}
                 onChange={(e) => setExpectedYield(e.target.value)}
               />
@@ -310,19 +383,20 @@ export default function StructureProductModal({
           </div>
 
           <div className={styles.formGrid}>
-            <label>
-              Fee Disclosure (% p.a.)
+            <label style={{ color: "#0f172a", fontWeight: 600 }}>
+              Management Fee (% p.a.)
               <input
                 type="number"
                 min={0}
                 step="0.1"
+                style={numericInputStyle}
                 value={managementFeePercent}
                 onChange={(e) => setManagementFeePercent(e.target.value)}
               />
             </label>
 
-            <label>
-              Investor Eligibility
+            <label style={{ color: "#0f172a", fontWeight: 600 }}>
+              Investor Eligibility Tier
               <select
                 value={eligibilityTier}
                 onChange={(e) =>
@@ -340,41 +414,90 @@ export default function StructureProductModal({
             </label>
           </div>
 
-          <div className={styles.formGrid}>
-            <label>
-              Legal Review Gate
-              <select
-                value={legalReviewStatus}
-                disabled={!isAdminReview}
-                onChange={(e) =>
-                  setLegalReviewStatus(e.target.value as ReviewGateStatus)
-                }
-              >
-                <option value="DRAFT">Draft</option>
-                <option value="PENDING_REVIEW">Pending Review</option>
-                <option value="APPROVED">Approved</option>
-                <option value="REJECTED">Rejected</option>
-              </select>
-            </label>
+          {/* Dual-Gate Compliance Panel */}
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: "10px",
+              border: "1px solid #e2e8f0",
+              backgroundColor: "#f8fafc",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "8px",
+                marginBottom: "10px",
+                flexWrap: "wrap",
+              }}
+            >
+              <span style={{ ...sectionLabelStyle, marginBottom: 0 }}>
+                Dual-Gate Compliance Status
+              </span>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                <span
+                  style={{
+                    ...getGatePillStyle(legalReviewStatus),
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    fontSize: "10px",
+                    fontWeight: 700,
+                  }}
+                >
+                  Legal: {legalReviewStatus.replaceAll("_", " ")}
+                </span>
+                <span
+                  style={{
+                    ...getGatePillStyle(shariahReviewStatus),
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    fontSize: "10px",
+                    fontWeight: 700,
+                  }}
+                >
+                  Shariah: {shariahReviewStatus.replaceAll("_", " ")}
+                </span>
+              </div>
+            </div>
 
-            <label>
-              Islamic Finance Review
-              <select
-                value={shariahReviewStatus}
-                disabled={!isAdminReview}
-                onChange={(e) =>
-                  setShariahReviewStatus(e.target.value as ReviewGateStatus)
-                }
-              >
-                <option value="DRAFT">Draft</option>
-                <option value="PENDING_REVIEW">Pending Review</option>
-                <option value="APPROVED">Approved</option>
-                <option value="REJECTED">Rejected</option>
-              </select>
-            </label>
+            <div className={styles.formGrid}>
+              <label style={{ color: "#0f172a", fontWeight: 600 }}>
+                Legal Review Gate
+                <select
+                  value={legalReviewStatus}
+                  disabled={!isAdminReview}
+                  onChange={(e) =>
+                    setLegalReviewStatus(e.target.value as ReviewGateStatus)
+                  }
+                >
+                  <option value="DRAFT">Draft</option>
+                  <option value="PENDING_REVIEW">Pending Review</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="REJECTED">Rejected</option>
+                </select>
+              </label>
+
+              <label style={{ color: "#0f172a", fontWeight: 600 }}>
+                Islamic Finance Gate
+                <select
+                  value={shariahReviewStatus}
+                  disabled={!isAdminReview}
+                  onChange={(e) =>
+                    setShariahReviewStatus(e.target.value as ReviewGateStatus)
+                  }
+                >
+                  <option value="DRAFT">Draft</option>
+                  <option value="PENDING_REVIEW">Pending Review</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="REJECTED">Rejected</option>
+                </select>
+              </label>
+            </div>
           </div>
 
-          <label>
+          <label style={{ color: "#0f172a", fontWeight: 600 }}>
             Offering Terms, Risks &amp; Token Rights Disclosure
             <textarea
               value={riskDisclosureSummary}
@@ -382,44 +505,75 @@ export default function StructureProductModal({
             />
           </label>
 
+          {/* Tranche Economics Preview */}
           <div
             style={{
-              fontSize: "12px",
-              color: "#475569",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+              gap: "10px",
               background: "#f8fafc",
               border: "1px solid #e2e8f0",
-              borderRadius: "8px",
-              padding: "10px 12px",
+              borderRadius: "10px",
+              padding: "12px",
+              fontVariantNumeric: "tabular-nums",
             }}
           >
-            Summary: Target{" "}
-            <strong>{formatCurrency(parsedTarget, currency)}</strong> &bull;
-            Supply: <strong>{parsedSupply.toLocaleString()} tokens</strong>{" "}
-            {estimatedUnitPrice > 0 && (
-              <>
-                (&approx;{" "}
-                <strong>{formatCurrency(estimatedUnitPrice, currency)}</strong>{" "}
-                / token) &bull;{" "}
-              </>
-            )}
-            Min{" "}
-            <strong>
-              {formatCurrency(Number(minimumInvestment) || 0, currency)}
-            </strong>{" "}
-            &bull; Status:{" "}
-            <strong>
-              {canPublishOffering
-                ? "Ready for Offering Approval"
-                : "Gated (Pending Legal & Islamic Finance Sign-Off)"}
-            </strong>
+            <div>
+              <div style={{ ...sectionLabelStyle, marginBottom: "2px" }}>
+                Target Raise
+              </div>
+              <div
+                style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}
+              >
+                {formatCurrency(parsedTarget, currency)}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ ...sectionLabelStyle, marginBottom: "2px" }}>
+                Min Ticket
+              </div>
+              <div
+                style={{ fontSize: "13px", fontWeight: 700, color: "#0f172a" }}
+              >
+                {formatCurrency(parsedMinInv, currency)}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ ...sectionLabelStyle, marginBottom: "2px" }}>
+                Implied Unit Price
+              </div>
+              <div
+                style={{ fontSize: "13px", fontWeight: 700, color: "#047857" }}
+              >
+                {estimatedUnitPrice > 0
+                  ? formatCurrency(estimatedUnitPrice, currency)
+                  : "—"}
+              </div>
+            </div>
+
+            <div>
+              <div style={{ ...sectionLabelStyle, marginBottom: "2px" }}>
+                Readiness
+              </div>
+              <div
+                style={{ fontSize: "12px", fontWeight: 700, color: "#334155" }}
+              >
+                {canPublishOffering ? "Ready for Issuance" : "Gated"}
+              </div>
+            </div>
           </div>
 
           <button
             type="submit"
             className={styles.submitBtn}
             disabled={submitting}
+            style={{ borderRadius: "8px", fontWeight: 600 }}
           >
-            {submitting ? "Saving..." : "Save Investment Product Structure"}
+            {submitting
+              ? "Saving Tranche..."
+              : "Save Investment Product Structure"}
           </button>
         </form>
       </div>

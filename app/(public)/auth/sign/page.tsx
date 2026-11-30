@@ -2,7 +2,14 @@
 
 import { usePrivy, useWallets } from "@privy-io/react-auth";
 import { useSearchParams } from "next/navigation";
-import { useState, useEffect, useMemo, Suspense } from "react";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  Suspense,
+} from "react";
 import { SigningPrivyWrapper } from "./SigningPrivyWrapper";
 
 type SignStatus = "idle" | "signing" | "success" | "error";
@@ -152,6 +159,9 @@ function SecureSignPageContent() {
   const [isLoadingPayload, setIsLoadingPayload] = useState(true);
   const [isReadyTimeout, setIsReadyTimeout] = useState(false);
 
+  const hasAutoStartedRef = useRef(false);
+  const authAttemptedRef = useRef(false);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setIsReadyTimeout(true);
@@ -202,7 +212,8 @@ function SecureSignPageContent() {
 
   // 🚀 AUTOMATIC PRIVY CUSTOM TOKEN AUTHENTICATION ON MOUNT
   useEffect(() => {
-    if (!token || !ready) return;
+    if (!token || !ready || authAttemptedRef.current) return;
+    authAttemptedRef.current = true;
 
     async function authPrivySession() {
       try {
@@ -221,7 +232,7 @@ function SecureSignPageContent() {
     }
 
     authPrivySession();
-  }, [token, ready]);
+  }, [token, ready, privy]);
 
   useEffect(() => {
     let cancelled = false;
@@ -309,7 +320,7 @@ function SecureSignPageContent() {
     ready && effectiveAuthenticated && Boolean(displayAddress);
 
   // 🚀 DUAL-BRIDGE: Supports Mobile Native WebView AND Web Dashboard Iframe
-  const postToNative = (message: Record<string, unknown>) => {
+  const postToNative = useCallback((message: Record<string, unknown>) => {
     if (typeof window === "undefined") return;
     const jsonString = JSON.stringify(message);
 
@@ -334,9 +345,9 @@ function SecureSignPageContent() {
     } catch (e) {
       console.warn("⚠️ Failed to post message to parent window:", e);
     }
-  };
+  }, []);
 
-  const handleSignTransaction = async () => {
+  const handleSignTransaction = useCallback(async () => {
     setErrorMessage("");
 
     if (!effectiveAuthenticated) {
@@ -476,6 +487,36 @@ function SecureSignPageContent() {
       expectedWalletAddress ||
       displayAddress;
 
+    const successType = isVoteFlow
+      ? "VOTE_SUCCESS"
+      : isClaimFlow
+        ? "CLAIM_SUCCESS"
+        : isSecondaryListingFlow
+          ? "TX_SUCCESS"
+          : isSecondaryTradeFlow
+            ? "TRADE_SUCCESS"
+            : "TX_SUCCESS";
+
+    const failType = isVoteFlow
+      ? "VOTE_FAILED"
+      : isClaimFlow
+        ? "CLAIM_FAILED"
+        : isSecondaryListingFlow
+          ? "TX_FAILED"
+          : isSecondaryTradeFlow
+            ? "TRADE_FAILED"
+            : "TX_FAILED";
+
+    const idKey = isVoteFlow
+      ? "proposalId"
+      : isClaimFlow
+        ? "claimId"
+        : isSecondaryListingFlow
+          ? "listingId"
+          : isSecondaryTradeFlow
+            ? "tradeId"
+            : "investmentId";
+
     try {
       setStatusMessage("Connecting wallet provider...");
 
@@ -548,13 +589,26 @@ function SecureSignPageContent() {
 
           setStatusMessage("Waiting for approval confirmation...");
 
-          let receipt = null;
+          let receipt: any = null;
+          let attempts = 0;
+          const maxReceiptAttempts = 60;
+
           while (!receipt) {
+            if (attempts >= maxReceiptAttempts) {
+              throw new Error(
+                "Approval transaction timed out waiting for confirmation.",
+              );
+            }
+            attempts += 1;
             await new Promise((r) => setTimeout(r, 2000));
             receipt = await provider.request({
               method: "eth_getTransactionReceipt",
               params: [approvalTxHash],
             });
+          }
+
+          if (receipt?.status === "0x0" || receipt?.status === 0) {
+            throw new Error("Approval transaction reverted on-chain.");
           }
         }
       }
@@ -596,30 +650,11 @@ function SecureSignPageContent() {
       setStatus("success");
       setStatusMessage("Transaction Submitted ✓");
 
-      const successType = isVoteFlow
-        ? "VOTE_SUCCESS"
-        : isClaimFlow
-          ? "CLAIM_SUCCESS"
-          : isSecondaryListingFlow
-            ? "TX_SUCCESS"
-            : isSecondaryTradeFlow
-              ? "TRADE_SUCCESS"
-              : "TX_SUCCESS";
-
-      const idKey = isVoteFlow
-        ? "proposalId"
-        : isClaimFlow
-          ? "claimId"
-          : isSecondaryListingFlow
-            ? "listingId"
-            : isSecondaryTradeFlow
-              ? "tradeId"
-              : "investmentId";
-
       postToNative({
         type: successType,
         txHash,
         [idKey]: sessionId,
+        ...(investmentId ? { investmentId } : {}),
         walletAddress: signerAddress,
         isCancellation,
       });
@@ -633,42 +668,51 @@ function SecureSignPageContent() {
       setStatus("error");
       setErrorMessage(reason);
 
-      const failType = isVoteFlow
-        ? "VOTE_FAILED"
-        : isClaimFlow
-          ? "CLAIM_FAILED"
-          : isSecondaryListingFlow
-            ? "TX_FAILED"
-            : isSecondaryTradeFlow
-              ? "TRADE_FAILED"
-              : "TX_FAILED";
-
-      const idKey = isVoteFlow
-        ? "proposalId"
-        : isClaimFlow
-          ? "claimId"
-          : isSecondaryListingFlow
-            ? "listingId"
-            : isSecondaryTradeFlow
-              ? "tradeId"
-              : "investmentId";
-
       postToNative({
         type: failType,
         [idKey]: sessionId,
-        walletAddress: targetWallet?.address || "",
+        ...(investmentId ? { investmentId } : {}),
+        walletAddress: targetWallet?.address || signerAddress || "",
         error: reason,
         isCancellation,
       });
     }
-  };
+  }, [
+    effectiveAuthenticated,
+    sessionId,
+    parsedPayload,
+    wallets,
+    privy,
+    expectedWalletAddress,
+    displayAddress,
+    isVoteFlow,
+    isClaimFlow,
+    isSecondaryListingFlow,
+    isSecondaryTradeFlow,
+    investmentId,
+    isCancellation,
+    postToNative,
+  ]);
 
   // 🚀 AUTO-TRIGGER SIGNING ONCE WALLET & SESSION ARE READY
   useEffect(() => {
-    if (status === "idle" && parsedPayload && isWalletReady) {
+    if (
+      !hasAutoStartedRef.current &&
+      status === "idle" &&
+      !errorMessage &&
+      parsedPayload &&
+      isWalletReady
+    ) {
+      hasAutoStartedRef.current = true;
       handleSignTransaction();
     }
-  }, [status, parsedPayload, isWalletReady]);
+  }, [
+    status,
+    errorMessage,
+    parsedPayload,
+    isWalletReady,
+    handleSignTransaction,
+  ]);
 
   if ((!ready && !isReadyTimeout) || isLoadingPayload) {
     return (

@@ -65,13 +65,16 @@ export default function InvestmentPanel({
 
         if (data.status === "CONFIRMED") {
           setIsProcessing(false);
+          setLastInvestmentId(null);
           clearInterval(interval);
           setShowSuccess(true);
         } else if (data.status === "FAILED") {
           setIsProcessing(false);
+          setLastInvestmentId(null);
           showAlert(
             "error",
-            "Blockchain verification failed. Funds have been refunded.",
+            data.failureReason ||
+              "Blockchain verification failed. Reserved shares have been restored.",
           );
           clearInterval(interval);
         }

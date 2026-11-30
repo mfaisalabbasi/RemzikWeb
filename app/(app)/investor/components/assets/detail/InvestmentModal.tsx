@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useAppWallet } from "@/app/integrations/context/WalletContext";
 import api from "@/app/integrations/lib/axios";
@@ -48,20 +48,38 @@ export default function InvestmentModal({
   const [activeInvestmentId, setActiveInvestmentId] = useState<string | null>(
     null,
   );
+  const txCompletedRef = useRef(false);
 
   const { userWalletAddress } = useAppWallet();
 
   useEffect(() => {
     setAmount(min);
     setErrorMsg(null);
+    txCompletedRef.current = false;
   }, [min, productId]);
 
   const isTrancheReady =
     isTokenized && (!offeringStatus || offeringStatus === "ACTIVE");
 
-  // 🛡️ SECURITY FIX: Enforce balance max check across BOTH Off-Chain and On-Chain modes
+  const exceedsInternalBalance = settlementMode === "OFF_CHAIN" && amount > max;
+
   const isInvalid =
-    !isTrancheReady || amount < min || amount > max || isNaN(amount);
+    !isTrancheReady ||
+    amount < min ||
+    exceedsInternalBalance ||
+    Number.isNaN(amount);
+
+  const releaseAbandonedIntent = useCallback(
+    async (investmentId: string | null, reason: string) => {
+      if (!investmentId || txCompletedRef.current) return;
+      try {
+        await investApi.failInvestmentIntent(investmentId, reason);
+      } catch (err) {
+        console.warn("Failed to release abandoned intent:", err);
+      }
+    },
+    [],
+  );
 
   // Listen for message from /auth/sign iframe
   useEffect(() => {
@@ -81,11 +99,24 @@ export default function InvestmentModal({
         if (data.type === "TX_SUCCESS" && data.txHash) {
           const invId = activeInvestmentId || data.investmentId;
           const txHash = data.txHash;
+          txCompletedRef.current = true;
 
-          // Verify transaction with backend via investApi
           if (invId) {
             try {
-              await investApi.submitOnChainTxHash(invId, txHash);
+              const verifyRes = await investApi.submitOnChainTxHash(
+                invId,
+                txHash,
+              );
+              if (verifyRes?.status === "FAILED") {
+                setSignUrl(null);
+                setIsProcessing(false);
+                setActiveInvestmentId(null);
+                setErrorMsg(
+                  verifyRes?.reason ||
+                    "On-chain transaction failed verification.",
+                );
+                return;
+              }
             } catch (err) {
               console.warn("⚠️ Tx verification notice:", err);
             }
@@ -93,14 +124,19 @@ export default function InvestmentModal({
 
           setSignUrl(null);
           setIsProcessing(false);
+          setActiveInvestmentId(null);
           onConfirm(amount, "ON_CHAIN", invId || undefined);
 
           // 🚀 Redirect to Portfolio on On-Chain Success
           router.push("/investor/portfolio");
         } else if (data.type === "TX_FAILED") {
+          const reason = data.error || "Transaction was rejected or failed.";
+          const invId = activeInvestmentId || data.investmentId || null;
           setSignUrl(null);
           setIsProcessing(false);
-          setErrorMsg(data.error || "Transaction was rejected or failed.");
+          setActiveInvestmentId(null);
+          setErrorMsg(reason);
+          await releaseAbandonedIntent(invId, reason);
         }
       } catch {
         // Ignore non-JSON postMessages
@@ -109,7 +145,18 @@ export default function InvestmentModal({
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [activeInvestmentId, amount, onConfirm, router]);
+  }, [activeInvestmentId, amount, onConfirm, releaseAbandonedIntent, router]);
+
+  const handleCloseSigner = async () => {
+    const invId = activeInvestmentId;
+    setSignUrl(null);
+    setIsProcessing(false);
+    setActiveInvestmentId(null);
+    await releaseAbandonedIntent(
+      invId,
+      "Signing overlay closed before transaction completion.",
+    );
+  };
 
   const handleAction = async () => {
     if (!isTrancheReady) {
@@ -121,6 +168,9 @@ export default function InvestmentModal({
 
     setErrorMsg(null);
     setIsProcessing(true);
+    txCompletedRef.current = false;
+
+    let createdIntentId: string | null = null;
 
     try {
       if (settlementMode === "ON_CHAIN") {
@@ -140,6 +190,7 @@ export default function InvestmentModal({
         );
 
         const investmentId = intentData.investmentId || intentData.id;
+        createdIntentId = investmentId;
         setActiveInvestmentId(investmentId);
 
         // 2. Fetch fresh Privy custom token from backend
@@ -204,12 +255,18 @@ export default function InvestmentModal({
         router.push("/investor/portfolio");
       }
     } catch (err: any) {
-      setIsProcessing(false);
-      setErrorMsg(
+      const message =
         err?.response?.data?.message ||
-          err?.message ||
-          "Transaction execution failed or was rejected.",
-      );
+        err?.message ||
+        "Transaction execution failed or was rejected.";
+
+      if (settlementMode === "ON_CHAIN" && createdIntentId) {
+        await releaseAbandonedIntent(createdIntentId, message);
+        setActiveInvestmentId(null);
+      }
+
+      setIsProcessing(false);
+      setErrorMsg(message);
     }
   };
 
@@ -253,7 +310,10 @@ export default function InvestmentModal({
               }}
             >
               <div
-                onClick={() => setSettlementMode("OFF_CHAIN")}
+                onClick={() => {
+                  setSettlementMode("OFF_CHAIN");
+                  setErrorMsg(null);
+                }}
                 style={{
                   background:
                     settlementMode === "OFF_CHAIN" ? "#ecfdf5" : "#f8fafc",
@@ -291,7 +351,10 @@ export default function InvestmentModal({
               </div>
 
               <div
-                onClick={() => setSettlementMode("ON_CHAIN")}
+                onClick={() => {
+                  setSettlementMode("ON_CHAIN");
+                  setErrorMsg(null);
+                }}
                 style={{
                   background:
                     settlementMode === "ON_CHAIN" ? "#ecfdf5" : "#f8fafc",
@@ -350,7 +413,7 @@ export default function InvestmentModal({
                 Tranche is not tokenized or active yet.
               </p>
             )}
-            {amount > max && (
+            {exceedsInternalBalance && (
               <p
                 style={{
                   color: "#ef4444",
@@ -380,13 +443,13 @@ export default function InvestmentModal({
             <button
               className={styles.btnCancel}
               onClick={onClose}
-              disabled={isProcessing}
+              disabled={isProcessing || Boolean(signUrl)}
             >
               Cancel
             </button>
             <button
               className={styles.btnConfirm}
-              disabled={isInvalid || isProcessing}
+              disabled={isInvalid || isProcessing || Boolean(signUrl)}
               onClick={handleAction}
               style={{
                 display: "flex",
@@ -476,7 +539,7 @@ export default function InvestmentModal({
               </div>
 
               <button
-                onClick={() => setSignUrl(null)}
+                onClick={handleCloseSigner}
                 style={{
                   background: "#ffffff",
                   border: "1px solid #cbd5e1",

@@ -63,4 +63,17 @@ export const investApi = {
     );
     return response.data;
   },
+
+  failInvestmentIntent: async (investmentId: string, reason?: string) => {
+    const response = await api.post(
+      `/investments/${investmentId}/fail`,
+      {
+        reason:
+          reason ||
+          "On-chain investment cancelled or failed before confirmation.",
+      },
+      { withCredentials: true },
+    );
+    return response.data;
+  },
 };

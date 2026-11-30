@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import styles from "./styles/Asset.module.css";
 import AssetCard from "./AssetCard";
 import AssetsFilter from "./AssetFilter";
@@ -23,7 +24,14 @@ import type {
   InvestmentProductDraft,
   PartnerAssetRecord,
 } from "@/app/integrations/types/asset-product";
-import { Layers, Plus, ShieldCheck } from "lucide-react";
+import {
+  Building2,
+  Calendar,
+  Layers,
+  Plus,
+  Scale,
+  ShieldCheck,
+} from "lucide-react";
 
 const ASSET_WRITER_ROLES: OrganizationRole[] = ["ORG_ADMIN", "ORIGINATOR"];
 
@@ -45,21 +53,117 @@ const normalizeProduct = (raw: any): InvestmentProductDraft => ({
   updatedAt: raw.updatedAt ?? new Date().toISOString(),
 });
 
+function getReviewPillStyle(status?: string): React.CSSProperties {
+  const base: React.CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    padding: "3px 8px",
+    borderRadius: "999px",
+    fontSize: "11px",
+    fontWeight: 700,
+    letterSpacing: "0.02em",
+    textTransform: "uppercase",
+  };
+
+  if (status === "APPROVED") {
+    return {
+      ...base,
+      backgroundColor: "#ecfdf5",
+      color: "#047857",
+      border: "1px solid #a7f3d0",
+    };
+  }
+  if (status === "REJECTED") {
+    return {
+      ...base,
+      backgroundColor: "#fef2f2",
+      color: "#b91c1c",
+      border: "1px solid #fecaca",
+    };
+  }
+  return {
+    ...base,
+    backgroundColor: "#fffbeb",
+    color: "#b45309",
+    border: "1px solid #fde68a",
+  };
+}
+
+function getOfferingStatusStyle(status?: string): React.CSSProperties {
+  const base: React.CSSProperties = {
+    padding: "4px 10px",
+    borderRadius: "999px",
+    fontSize: "11px",
+    fontWeight: 700,
+    letterSpacing: "0.04em",
+    textTransform: "uppercase",
+  };
+
+  if (status === "ACTIVE" || status === "FUNDED") {
+    return {
+      ...base,
+      backgroundColor: "#ecfdf5",
+      color: "#065f46",
+      border: "1px solid #6ee7b7",
+    };
+  }
+  if (status === "REJECTED" || status === "CLOSED") {
+    return {
+      ...base,
+      backgroundColor: "#fef2f2",
+      color: "#991b1b",
+      border: "1px solid #fca5a5",
+    };
+  }
+  return {
+    ...base,
+    backgroundColor: "#f1f5f9",
+    color: "#334155",
+    border: "1px solid #cbd5e1",
+  };
+}
+
+const metricBoxStyle: React.CSSProperties = {
+  padding: "10px 12px",
+  borderRadius: "8px",
+  backgroundColor: "#f8fafc",
+  border: "1px solid #e2e8f0",
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+};
+
+const metricLabelStyle: React.CSSProperties = {
+  fontSize: "10px",
+  fontWeight: 700,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  color: "#64748b",
+};
+
+const metricValueStyle: React.CSSProperties = {
+  fontSize: "13px",
+  fontWeight: 700,
+  color: "#0f172a",
+  fontVariantNumeric: "tabular-nums",
+};
+
 export default function PartnerAssetsPage() {
   const [assets, setAssets] = useState<PartnerAssetRecord[]>([]);
   const [products, setProducts] = useState<InvestmentProductDraft[]>([]);
   const [activeTab, setActiveTab] = useState<"ASSETS" | "PRODUCTS">("ASSETS");
   const [currency, setCurrency] = useState<string>("SAR");
   const [orgRole, setOrgRole] = useState<OrganizationRole | null>(null);
+  const [hasOrganization, setHasOrganization] = useState<boolean>(true);
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [selectedAssetForProduct, setSelectedAssetForProduct] =
     useState<PartnerAssetRecord | null>(null);
 
-  const canCreateOrStructure = orgRole
-    ? ASSET_WRITER_ROLES.includes(orgRole)
-    : true;
+  const canCreateOrStructure =
+    hasOrganization && (orgRole ? ASSET_WRITER_ROLES.includes(orgRole) : true);
 
   const fetchAssets = useCallback(async () => {
     try {
@@ -92,6 +196,7 @@ export default function PartnerAssetsPage() {
           getMyOrganization().catch(() => null),
           getCurrentUser().catch(() => null),
         ]);
+        setHasOrganization(Boolean(orgRes?.organization));
         if (orgRes?.currentRole) {
           setOrgRole(orgRes.currentRole);
         }
@@ -191,6 +296,44 @@ export default function PartnerAssetsPage() {
         )}
       </div>
 
+      {/* Organization Required Banner */}
+      {!hasOrganization && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px",
+            padding: "14px 18px",
+            borderRadius: "10px",
+            border: "1px solid #fde68a",
+            backgroundColor: "#fffbeb",
+            marginBottom: "14px",
+          }}
+        >
+          <div style={{ fontSize: "13px", color: "#78350f" }}>
+            <strong>Organization Required:</strong> Register or join an active
+            organization before onboarding real-estate assets or structuring
+            investment tranches.
+          </div>
+          <Link
+            href="/partner/organization"
+            style={{
+              padding: "8px 14px",
+              borderRadius: "8px",
+              backgroundColor: "#063b27",
+              color: "#ffffff",
+              fontSize: "12px",
+              fontWeight: 600,
+              textDecoration: "none",
+            }}
+          >
+            Configure Organization
+          </Link>
+        </div>
+      )}
+
       {/* Asset vs Investment Product Scope Switcher */}
       <div
         style={{
@@ -212,6 +355,7 @@ export default function PartnerAssetsPage() {
             fontWeight: 600,
             fontSize: "13px",
             cursor: "pointer",
+            fontVariantNumeric: "tabular-nums",
           }}
         >
           Real-Estate Assets ({assets.length})
@@ -229,6 +373,7 @@ export default function PartnerAssetsPage() {
             fontWeight: 600,
             fontSize: "13px",
             cursor: "pointer",
+            fontVariantNumeric: "tabular-nums",
           }}
         >
           Investment Products ({products.length})
@@ -271,29 +416,191 @@ export default function PartnerAssetsPage() {
           )}
         </div>
       ) : (
-        <div className={styles.assetGrid}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(360px, 1fr))",
+            gap: "16px",
+          }}
+        >
           {filteredProducts.length > 0 ? (
             filteredProducts.map((prod) => {
               const parentAsset = assets.find((a) => a.id === prod.assetId);
+              const structureLabel = String(
+                prod.offeringStructure || "MURABAHA",
+              ).replaceAll("_", " ");
+
               return (
-                <div key={prod.id} className={styles.emptyState}>
-                  <ShieldCheck size={24} color="#059669" />
-                  <h4 style={{ margin: "6px 0 2px" }}>{prod.productName}</h4>
-                  <p style={{ margin: "0 0 6px", fontSize: "13px" }}>
-                    Asset: <strong>{parentAsset?.name || prod.assetId}</strong>{" "}
-                    &bull; Structure: {prod.offeringStructure} &bull; Tenor:{" "}
-                    {prod.durationMonths}m
-                  </p>
-                  <p style={{ margin: "0 0 6px", fontSize: "13px" }}>
-                    Target: {formatCurrency(prod.targetRaise, currency)} &bull;
-                    Min: {formatCurrency(prod.minimumInvestment, currency)}
-                  </p>
-                  <p style={{ margin: 0, fontSize: "12px", color: "#475569" }}>
-                    Legal: {prod.legalReviewStatus.replaceAll("_", " ")} |
-                    Islamic Finance:{" "}
-                    {prod.shariahReviewStatus.replaceAll("_", " ")} | Status:{" "}
-                    {prod.offeringStatus.replaceAll("_", " ")}
-                  </p>
+                <div
+                  key={prod.id}
+                  style={{
+                    backgroundColor: "#ffffff",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "12px",
+                    padding: "18px",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: "14px",
+                    boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)",
+                  }}
+                >
+                  {/* Card Header */}
+                  <div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: "10px",
+                        marginBottom: "8px",
+                      }}
+                    >
+                      <div>
+                        <h4
+                          style={{
+                            margin: 0,
+                            fontSize: "16px",
+                            fontWeight: 700,
+                            color: "#0f172a",
+                          }}
+                        >
+                          {prod.productName}
+                        </h4>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            marginTop: "5px",
+                            fontSize: "12px",
+                            color: "#475569",
+                          }}
+                        >
+                          <Building2 size={13} color="#059669" />
+                          <span style={{ fontWeight: 600 }}>
+                            {parentAsset?.name || prod.assetId}
+                          </span>
+                          <span>&bull;</span>
+                          <span
+                            style={{
+                              fontWeight: 600,
+                              color: "#065f46",
+                              backgroundColor: "#f0fdf4",
+                              padding: "1px 7px",
+                              borderRadius: "6px",
+                              border: "1px solid #bbf7d0",
+                              fontSize: "11px",
+                            }}
+                          >
+                            {structureLabel}
+                          </span>
+                        </div>
+                      </div>
+
+                      <span style={getOfferingStatusStyle(prod.offeringStatus)}>
+                        {prod.offeringStatus.replaceAll("_", " ")}
+                      </span>
+                    </div>
+
+                    {/* Financial Terms Grid */}
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "1fr 1fr",
+                        gap: "8px",
+                        marginTop: "12px",
+                      }}
+                    >
+                      <div style={metricBoxStyle}>
+                        <span style={metricLabelStyle}>Target Raise</span>
+                        <span style={metricValueStyle}>
+                          {formatCurrency(prod.targetRaise, currency)}
+                        </span>
+                      </div>
+
+                      <div style={metricBoxStyle}>
+                        <span style={metricLabelStyle}>Minimum Ticket</span>
+                        <span style={metricValueStyle}>
+                          {formatCurrency(prod.minimumInvestment, currency)}
+                        </span>
+                      </div>
+
+                      <div style={metricBoxStyle}>
+                        <span style={metricLabelStyle}>Tenor</span>
+                        <span
+                          style={{
+                            ...metricValueStyle,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                          }}
+                        >
+                          <Calendar size={13} color="#64748b" />
+                          {prod.durationMonths} Months
+                        </span>
+                      </div>
+
+                      <div style={metricBoxStyle}>
+                        <span style={metricLabelStyle}>Expected Yield</span>
+                        <span
+                          style={{
+                            ...metricValueStyle,
+                            color: "#047857",
+                          }}
+                        >
+                          {prod.expectedYield > 0
+                            ? `${prod.expectedYield}% APY`
+                            : "—"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Dual-Gate Compliance Footer */}
+                  <div
+                    style={{
+                      paddingTop: "12px",
+                      borderTop: "1px solid #f1f5f9",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "8px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span style={getReviewPillStyle(prod.legalReviewStatus)}>
+                        <Scale size={11} />
+                        Legal: {prod.legalReviewStatus.replaceAll("_", " ")}
+                      </span>
+
+                      <span
+                        style={getReviewPillStyle(prod.shariahReviewStatus)}
+                      >
+                        <ShieldCheck size={11} />
+                        Shariah: {prod.shariahReviewStatus.replaceAll("_", " ")}
+                      </span>
+                    </div>
+
+                    <span
+                      style={{
+                        fontSize: "11px",
+                        fontWeight: 600,
+                        color: "#64748b",
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      {prod.eligibilityTier}
+                    </span>
+                  </div>
                 </div>
               );
             })

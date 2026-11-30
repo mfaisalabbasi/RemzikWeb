@@ -21,15 +21,48 @@ interface ProductTranche {
 interface AssetGovernanceProps {
   asset: any;
   onAction: () => void;
+  selectedProductId?: string;
+  onSelectProduct?: (productId: string) => void;
 }
 
 type ReviewGateType = "LEGAL" | "SHARIAH";
 type ReviewDecision = "APPROVED" | "REJECTED";
 
+const surfaceCardStyle: React.CSSProperties = {
+  marginTop: "12px",
+  padding: "14px",
+  borderRadius: "10px",
+  border: "1px solid #e2e8f0",
+  backgroundColor: "#f8fafc",
+};
+
+const fieldLabelStyle: React.CSSProperties = {
+  display: "block",
+  fontSize: "11px",
+  fontWeight: 600,
+  letterSpacing: "0.04em",
+  textTransform: "uppercase",
+  color: "#64748b",
+  marginBottom: "6px",
+};
+
 const inputStyle: React.CSSProperties = {
   width: "100%",
   padding: "8px 10px",
-  borderRadius: "6px",
+  borderRadius: "8px",
+  border: "1px solid #cbd5e1",
+  fontSize: "13px",
+  fontWeight: 600,
+  color: "#0f172a",
+  backgroundColor: "#ffffff",
+  fontVariantNumeric: "tabular-nums",
+  boxSizing: "border-box",
+};
+
+const selectStyle: React.CSSProperties = {
+  width: "100%",
+  padding: "8px 10px",
+  borderRadius: "8px",
   border: "1px solid #cbd5e1",
   fontSize: "13px",
   fontWeight: 600,
@@ -38,44 +71,59 @@ const inputStyle: React.CSSProperties = {
   boxSizing: "border-box",
 };
 
-const selectStyle: React.CSSProperties = {
-  width: "100%",
-  padding: "8px 10px",
-  borderRadius: "6px",
-  border: "1px solid #cbd5e1",
-  fontSize: "13px",
-  fontWeight: 500,
-  color: "#0f172a",
-  backgroundColor: "#ffffff",
-  boxSizing: "border-box",
-};
-
 function getGateBadgeStyle(status?: string): React.CSSProperties {
+  const base: React.CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    padding: "2px 8px",
+    borderRadius: "999px",
+    fontSize: "11px",
+    fontWeight: 700,
+    letterSpacing: "0.02em",
+  };
+
   if (status === "APPROVED") {
     return {
-      backgroundColor: "#dcfce7",
-      color: "#166534",
-      border: "1px solid #86efac",
+      ...base,
+      backgroundColor: "#ecfdf5",
+      color: "#047857",
+      border: "1px solid #a7f3d0",
     };
   }
   if (status === "REJECTED") {
     return {
-      backgroundColor: "#fee2e2",
-      color: "#991b1b",
-      border: "1px solid #fca5a5",
+      ...base,
+      backgroundColor: "#fef2f2",
+      color: "#b91c1c",
+      border: "1px solid #fecaca",
     };
   }
   return {
-    backgroundColor: "#fef3c7",
-    color: "#92400e",
+    ...base,
+    backgroundColor: "#fffbeb",
+    color: "#b45309",
     border: "1px solid #fde68a",
   };
 }
 
-export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
+function formatSar(amount: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "SAR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(amount) ? amount : 0);
+}
+
+export const AssetGovernance = ({
+  asset,
+  onAction,
+  selectedProductId: controlledProductId,
+  onSelectProduct,
+}: AssetGovernanceProps) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [proposalDesc, setProposalDesc] = useState("");
-  const [proposalDuration, setProposalDuration] = useState("86400"); // Default 24h
+  const [proposalDuration, setProposalDuration] = useState("86400");
   const [proposalIdToExecute, setProposalIdToExecute] = useState("");
 
   const products: ProductTranche[] = useMemo(
@@ -83,18 +131,29 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
     [asset?.products],
   );
 
-  const [selectedProductId, setSelectedProductId] = useState<string>(
+  const [internalProductId, setInternalProductId] = useState<string>(
     products[0]?.id || "",
   );
+
+  const selectedProductId =
+    controlledProductId !== undefined ? controlledProductId : internalProductId;
+
+  const handleSelectProduct = (nextId: string) => {
+    if (onSelectProduct) {
+      onSelectProduct(nextId);
+    } else {
+      setInternalProductId(nextId);
+    }
+  };
 
   useEffect(() => {
     if (
       products.length > 0 &&
       !products.some((p) => p.id === selectedProductId)
     ) {
-      setSelectedProductId(products[0].id);
+      handleSelectProduct(products[0].id);
     } else if (products.length === 0 && selectedProductId !== "") {
-      setSelectedProductId("");
+      handleSelectProduct("");
     }
   }, [products, selectedProductId]);
 
@@ -168,6 +227,15 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
     isLegalApproved &&
     isShariahApproved &&
     !isSelectedProductTokenized;
+
+  const impliedNotional = useMemo(() => {
+    const s = Number(totalSharesInput);
+    const p = Number(sharePriceInput);
+    if (!Number.isFinite(s) || !Number.isFinite(p) || s <= 0 || p <= 0) {
+      return 0;
+    }
+    return Math.floor(s) * p;
+  }, [totalSharesInput, sharePriceInput]);
 
   // --- COMPLIANCE & WORKFLOW ACTIONS ---
 
@@ -303,7 +371,7 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
 
     if (
       !confirm(
-        `Initialize ${sharesCount.toLocaleString()} shares at SAR ${sharePrice.toFixed(2)} per share for ${targetLabel}?`,
+        `Initialize ${Math.floor(sharesCount).toLocaleString()} shares at ${formatSar(sharePrice)} per share for ${targetLabel}?`,
       )
     ) {
       return;
@@ -338,8 +406,6 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
       setIsProcessing(false);
     }
   };
-
-  // --- ENHANCED GOVERNANCE FLOWS ---
 
   const createProposal = async () => {
     if (!proposalDesc) return alert("❌ Define proposal description");
@@ -449,64 +515,78 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
 
   return (
     <div className={styles.card}>
-      <h3 className={styles.cardTitle}>Admin Control Workflow</h3>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: "12px",
+        }}
+      >
+        <h3 className={styles.cardTitle} style={{ margin: 0 }}>
+          Governance &amp; Issuance
+        </h3>
+        <span
+          style={{
+            fontSize: "11px",
+            fontWeight: 600,
+            color: "#64748b",
+            backgroundColor: "#f1f5f9",
+            padding: "3px 8px",
+            borderRadius: "6px",
+          }}
+        >
+          Admin Console
+        </span>
+      </div>
 
       <div className={styles.actionColumn}>
-        {/* 1. Physical Asset Diligence Gate */}
+        {/* Step 1: Asset Diligence */}
         <button
           type="button"
           className={styles.btnApprove}
           disabled={isProcessing || isAssetApproved}
           onClick={() => updateAssetStatus("APPROVED")}
+          style={{
+            borderRadius: "8px",
+            fontWeight: 600,
+          }}
         >
           {isAssetApproved
-            ? "✓ Physical Asset Approved"
-            : "Verify & Approve Asset"}
+            ? "✓ Asset Due Diligence Approved"
+            : "Approve Physical Asset"}
         </button>
 
-        {/* 2. Structured InvestmentProduct Tranche & Multi-Gate Compliance */}
+        {/* Step 2: Tranche Selector & Compliance Gates */}
         {products.length > 0 ? (
-          <div
-            style={{
-              marginTop: "10px",
-              marginBottom: "8px",
-              padding: "10px",
-              borderRadius: "8px",
-              border: "1px solid #e2e8f0",
-              backgroundColor: "#f8fafc",
-            }}
-          >
-            <label
-              className={styles.label}
-              style={{
-                color: "#0f172a",
-                marginBottom: "6px",
-                display: "block",
-              }}
-            >
-              Target Investment Product
+          <div style={surfaceCardStyle}>
+            <label htmlFor="tranche-select" style={fieldLabelStyle}>
+              Active Investment Tranche
             </label>
             <select
+              id="tranche-select"
               value={selectedProductId}
-              onChange={(e) => setSelectedProductId(e.target.value)}
+              onChange={(e) => handleSelectProduct(e.target.value)}
               style={selectStyle}
             >
               {products.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.productName || p.id} ({p.offeringStatus || "DRAFT"})
+                  {p.productName || p.id} · {p.offeringStatus || "DRAFT"}
                 </option>
               ))}
             </select>
 
             {selectedProduct && (
-              <div style={{ marginTop: "10px", fontSize: "12px" }}>
+              <div style={{ marginTop: "14px" }}>
                 {/* Gate Status Matrix */}
                 <div
                   style={{
                     display: "flex",
                     flexDirection: "column",
-                    gap: "6px",
-                    marginBottom: "10px",
+                    gap: "8px",
+                    paddingBottom: "12px",
+                    marginBottom: "12px",
+                    borderBottom: "1px solid #e2e8f0",
                   }}
                 >
                   <div
@@ -514,20 +594,13 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      fontSize: "12px",
                     }}
                   >
-                    <span style={{ color: "#334155", fontWeight: 500 }}>
+                    <span style={{ color: "#475569", fontWeight: 500 }}>
                       Asset Diligence
                     </span>
-                    <span
-                      style={{
-                        ...getGateBadgeStyle(asset.status),
-                        padding: "2px 8px",
-                        borderRadius: "999px",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                      }}
-                    >
+                    <span style={getGateBadgeStyle(asset.status)}>
                       {asset.status}
                     </span>
                   </div>
@@ -537,20 +610,13 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      fontSize: "12px",
                     }}
                   >
-                    <span style={{ color: "#334155", fontWeight: 500 }}>
-                      Legal Review
+                    <span style={{ color: "#475569", fontWeight: 500 }}>
+                      Legal Gate
                     </span>
-                    <span
-                      style={{
-                        ...getGateBadgeStyle(legalStatus),
-                        padding: "2px 8px",
-                        borderRadius: "999px",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                      }}
-                    >
+                    <span style={getGateBadgeStyle(legalStatus)}>
                       {legalStatus}
                     </span>
                   </div>
@@ -560,38 +626,28 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      fontSize: "12px",
                     }}
                   >
-                    <span style={{ color: "#334155", fontWeight: 500 }}>
-                      Islamic Finance (Shariah)
+                    <span style={{ color: "#475569", fontWeight: 500 }}>
+                      Shariah Gate
                     </span>
-                    <span
-                      style={{
-                        ...getGateBadgeStyle(shariahStatus),
-                        padding: "2px 8px",
-                        borderRadius: "999px",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                      }}
-                    >
+                    <span style={getGateBadgeStyle(shariahStatus)}>
                       {shariahStatus}
                     </span>
                   </div>
                 </div>
 
-                {/* Legal Review Approve / Reject Controls */}
-                <div style={{ marginBottom: "8px" }}>
+                {/* Legal Decision Row */}
+                <div style={{ marginBottom: "10px" }}>
+                  <div style={fieldLabelStyle}>Legal Review</div>
                   <div
                     style={{
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      color: "#475569",
-                      marginBottom: "4px",
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: "8px",
                     }}
                   >
-                    Legal Gate Decision
-                  </div>
-                  <div style={{ display: "flex", gap: "6px" }}>
                     <button
                       type="button"
                       disabled={
@@ -603,16 +659,18 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                         updateProductReviewGate("LEGAL", "APPROVED")
                       }
                       style={{
-                        flex: 1,
-                        padding: "6px 8px",
-                        borderRadius: "6px",
-                        border: "1px solid #16a34a",
+                        padding: "7px 10px",
+                        borderRadius: "8px",
+                        border:
+                          legalStatus === "APPROVED"
+                            ? "1px solid #a7f3d0"
+                            : "1px solid #059669",
                         backgroundColor:
-                          legalStatus === "APPROVED" ? "#dcfce7" : "#16a34a",
+                          legalStatus === "APPROVED" ? "#ecfdf5" : "#059669",
                         color:
-                          legalStatus === "APPROVED" ? "#166534" : "#ffffff",
-                        fontSize: "11px",
-                        fontWeight: 700,
+                          legalStatus === "APPROVED" ? "#047857" : "#ffffff",
+                        fontSize: "12px",
+                        fontWeight: 600,
                         cursor:
                           isProcessing ||
                           isSelectedProductTokenized ||
@@ -620,12 +678,10 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                             ? "not-allowed"
                             : "pointer",
                         opacity:
-                          isProcessing || isSelectedProductTokenized ? 0.6 : 1,
+                          isProcessing || isSelectedProductTokenized ? 0.55 : 1,
                       }}
                     >
-                      {legalStatus === "APPROVED"
-                        ? "✓ Legal Approved"
-                        : "Approve Legal"}
+                      {legalStatus === "APPROVED" ? "✓ Approved" : "Approve"}
                     </button>
 
                     <button
@@ -639,15 +695,14 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                         updateProductReviewGate("LEGAL", "REJECTED")
                       }
                       style={{
-                        flex: 1,
-                        padding: "6px 8px",
-                        borderRadius: "6px",
-                        border: "1px solid #dc2626",
+                        padding: "7px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #fca5a5",
                         backgroundColor:
-                          legalStatus === "REJECTED" ? "#fee2e2" : "#ffffff",
-                        color: "#dc2626",
-                        fontSize: "11px",
-                        fontWeight: 700,
+                          legalStatus === "REJECTED" ? "#fef2f2" : "#ffffff",
+                        color: "#b91c1c",
+                        fontSize: "12px",
+                        fontWeight: 600,
                         cursor:
                           isProcessing ||
                           isSelectedProductTokenized ||
@@ -655,29 +710,24 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                             ? "not-allowed"
                             : "pointer",
                         opacity:
-                          isProcessing || isSelectedProductTokenized ? 0.6 : 1,
+                          isProcessing || isSelectedProductTokenized ? 0.55 : 1,
                       }}
                     >
-                      {legalStatus === "REJECTED"
-                        ? "✕ Legal Rejected"
-                        : "Reject Legal"}
+                      {legalStatus === "REJECTED" ? "✕ Rejected" : "Reject"}
                     </button>
                   </div>
                 </div>
 
-                {/* Shariah Review Approve / Reject Controls */}
+                {/* Shariah Decision Row */}
                 <div>
+                  <div style={fieldLabelStyle}>Islamic Finance (Shariah)</div>
                   <div
                     style={{
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      color: "#475569",
-                      marginBottom: "4px",
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: "8px",
                     }}
                   >
-                    Islamic Finance (Shariah) Gate Decision
-                  </div>
-                  <div style={{ display: "flex", gap: "6px" }}>
                     <button
                       type="button"
                       disabled={
@@ -689,16 +739,18 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                         updateProductReviewGate("SHARIAH", "APPROVED")
                       }
                       style={{
-                        flex: 1,
-                        padding: "6px 8px",
-                        borderRadius: "6px",
-                        border: "1px solid #0d9488",
+                        padding: "7px 10px",
+                        borderRadius: "8px",
+                        border:
+                          shariahStatus === "APPROVED"
+                            ? "1px solid #99f6e4"
+                            : "1px solid #0f766e",
                         backgroundColor:
-                          shariahStatus === "APPROVED" ? "#ccfbf1" : "#0d9488",
+                          shariahStatus === "APPROVED" ? "#f0fdfa" : "#0f766e",
                         color:
                           shariahStatus === "APPROVED" ? "#115e59" : "#ffffff",
-                        fontSize: "11px",
-                        fontWeight: 700,
+                        fontSize: "12px",
+                        fontWeight: 600,
                         cursor:
                           isProcessing ||
                           isSelectedProductTokenized ||
@@ -706,12 +758,10 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                             ? "not-allowed"
                             : "pointer",
                         opacity:
-                          isProcessing || isSelectedProductTokenized ? 0.6 : 1,
+                          isProcessing || isSelectedProductTokenized ? 0.55 : 1,
                       }}
                     >
-                      {shariahStatus === "APPROVED"
-                        ? "✓ Shariah Approved"
-                        : "Approve Shariah"}
+                      {shariahStatus === "APPROVED" ? "✓ Approved" : "Approve"}
                     </button>
 
                     <button
@@ -725,15 +775,14 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                         updateProductReviewGate("SHARIAH", "REJECTED")
                       }
                       style={{
-                        flex: 1,
-                        padding: "6px 8px",
-                        borderRadius: "6px",
-                        border: "1px solid #dc2626",
+                        padding: "7px 10px",
+                        borderRadius: "8px",
+                        border: "1px solid #fca5a5",
                         backgroundColor:
-                          shariahStatus === "REJECTED" ? "#fee2e2" : "#ffffff",
-                        color: "#dc2626",
-                        fontSize: "11px",
-                        fontWeight: 700,
+                          shariahStatus === "REJECTED" ? "#fef2f2" : "#ffffff",
+                        color: "#b91c1c",
+                        fontSize: "12px",
+                        fontWeight: 600,
                         cursor:
                           isProcessing ||
                           isSelectedProductTokenized ||
@@ -741,12 +790,10 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
                             ? "not-allowed"
                             : "pointer",
                         opacity:
-                          isProcessing || isSelectedProductTokenized ? 0.6 : 1,
+                          isProcessing || isSelectedProductTokenized ? 0.55 : 1,
                       }}
                     >
-                      {shariahStatus === "REJECTED"
-                        ? "✕ Shariah Rejected"
-                        : "Reject Shariah"}
+                      {shariahStatus === "REJECTED" ? "✕ Rejected" : "Reject"}
                     </button>
                   </div>
                 </div>
@@ -756,62 +803,79 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
         ) : (
           <div
             style={{
-              marginTop: "10px",
-              marginBottom: "8px",
-              padding: "10px",
-              borderRadius: "8px",
-              border: "1px dashed #cbd5e1",
-              backgroundColor: "#f8fafc",
+              ...surfaceCardStyle,
+              borderStyle: "dashed",
               fontSize: "12px",
               color: "#475569",
+              lineHeight: 1.5,
             }}
           >
-            Awaiting partner to structure an <strong>Investment Product</strong>{" "}
-            tranche before tokenization can be initialized.
+            No structured tranche yet. A partner must configure an{" "}
+            <strong>Investment Product</strong> before tokenization can be
+            initialized.
           </div>
         )}
 
-        {/* 3. Tranche Tokenization Parameters */}
+        {/* Step 3: Tokenization Parameters & Execution */}
         {hasStructuredTranche && !isAlreadyTokenized && (
-          <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
-            <div style={{ flex: 1 }}>
-              <label
-                className={styles.label}
-                style={{
-                  color: "#0f172a",
-                  marginBottom: "4px",
-                  display: "block",
-                }}
-              >
-                Total Shares
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={totalSharesInput}
-                onChange={(e) => setTotalSharesInput(e.target.value)}
-                style={inputStyle}
-              />
+          <div style={surfaceCardStyle}>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "10px",
+              }}
+            >
+              <div>
+                <label htmlFor="total-shares-input" style={fieldLabelStyle}>
+                  Total Shares
+                </label>
+                <input
+                  id="total-shares-input"
+                  type="number"
+                  min={1}
+                  value={totalSharesInput}
+                  onChange={(e) => setTotalSharesInput(e.target.value)}
+                  style={inputStyle}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="share-price-input" style={fieldLabelStyle}>
+                  Share Price (SAR)
+                </label>
+                <input
+                  id="share-price-input"
+                  type="number"
+                  min={0.01}
+                  step="0.01"
+                  value={sharePriceInput}
+                  onChange={(e) => setSharePriceInput(e.target.value)}
+                  style={inputStyle}
+                />
+              </div>
             </div>
-            <div style={{ flex: 1 }}>
-              <label
-                className={styles.label}
+
+            <div
+              style={{
+                marginTop: "10px",
+                paddingTop: "10px",
+                borderTop: "1px solid #e2e8f0",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                fontSize: "12px",
+              }}
+            >
+              <span style={{ color: "#64748b" }}>Implied Offering Value</span>
+              <strong
                 style={{
                   color: "#0f172a",
-                  marginBottom: "4px",
-                  display: "block",
+                  fontVariantNumeric: "tabular-nums",
                 }}
               >
-                Share Price (SAR)
-              </label>
-              <input
-                type="number"
-                min={0.01}
-                step="0.01"
-                value={sharePriceInput}
-                onChange={(e) => setSharePriceInput(e.target.value)}
-                style={inputStyle}
-              />
+                {formatSar(impliedNotional)}
+              </strong>
             </div>
           </div>
         )}
@@ -822,6 +886,11 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
             className={styles.btnTokenize}
             disabled={isProcessing || !canTokenizeSelected}
             onClick={initializeTokenization}
+            style={{
+              borderRadius: "8px",
+              fontWeight: 600,
+              marginTop: "4px",
+            }}
           >
             {isAlreadyTokenized
               ? "✓ Ledger Initialized"
@@ -831,119 +900,170 @@ export const AssetGovernance = ({ asset, onAction }: AssetGovernanceProps) => {
 
         <button
           type="button"
-          className={styles.btnReject}
           disabled={
             isProcessing || isAlreadyTokenized || asset.status === "REJECTED"
           }
           onClick={() => updateAssetStatus("REJECTED")}
+          style={{
+            marginTop: "4px",
+            padding: "9px 12px",
+            borderRadius: "8px",
+            border: "1px solid #fecaca",
+            backgroundColor: "#ffffff",
+            color: "#b91c1c",
+            fontSize: "13px",
+            fontWeight: 600,
+            cursor:
+              isProcessing || isAlreadyTokenized || asset.status === "REJECTED"
+                ? "not-allowed"
+                : "pointer",
+            opacity:
+              isProcessing || isAlreadyTokenized || asset.status === "REJECTED"
+                ? 0.5
+                : 1,
+          }}
         >
-          Reject Asset
+          {asset.status === "REJECTED" ? "Asset Rejected" : "Reject Asset"}
         </button>
 
+        {/* On-Chain DAO Governance Controls */}
         {isGovernanceActive && (
           <div
             style={{
-              marginTop: "20px",
-              borderTop: "1px solid #e5e7eb",
-              paddingTop: "20px",
+              ...surfaceCardStyle,
+              marginTop: "16px",
+              backgroundColor: "#ffffff",
             }}
           >
-            {/* 1. Propose Action Section */}
-            <h4 className={styles.label} style={{ color: "#3b82f6" }}>
-              DAO Proposal Management
+            <div style={fieldLabelStyle}>
+              On-Chain Governance
               {selectedProduct?.productName
-                ? ` (${selectedProduct.productName})`
+                ? ` · ${selectedProduct.productName}`
                 : ""}
-            </h4>
+            </div>
+
             <input
               type="text"
-              placeholder="Proposal (e.g., RENOVATION, BUYOUT)"
+              placeholder="Proposal action (e.g., RENOVATION, BUYOUT)"
               value={proposalDesc}
               onChange={(e) => setProposalDesc(e.target.value)}
-              style={{ ...inputStyle, marginBottom: "8px", fontWeight: 400 }}
+              style={{ ...inputStyle, marginBottom: "8px", fontWeight: 500 }}
             />
+
             <select
               value={proposalDuration}
               onChange={(e) => setProposalDuration(e.target.value)}
               style={{ ...selectStyle, marginBottom: "10px" }}
             >
-              <option value="3600">Duration: 1 Hour (Test)</option>
-              <option value="86400">Duration: 24 Hours</option>
-              <option value="604800">Duration: 7 Days</option>
+              <option value="3600">Voting Window: 1 Hour (Test)</option>
+              <option value="86400">Voting Window: 24 Hours</option>
+              <option value="604800">Voting Window: 7 Days</option>
             </select>
+
             <button
               type="button"
               className={styles.btnApprove}
-              style={{ width: "100%", marginBottom: "20px" }}
+              style={{
+                width: "100%",
+                borderRadius: "8px",
+                fontWeight: 600,
+                marginBottom: "14px",
+              }}
               disabled={isProcessing}
               onClick={createProposal}
             >
               Submit Proposal On-Chain
             </button>
 
-            {/* 2. Execute Proposal Section */}
-            <h4 className={styles.label} style={{ color: "#10b981" }}>
-              Finalize / Execute Proposal
-            </h4>
-            <div style={{ display: "flex", gap: "8px", marginBottom: "20px" }}>
+            <div style={fieldLabelStyle}>Execute Passed Proposal</div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "92px 1fr",
+                gap: "8px",
+                marginBottom: "14px",
+              }}
+            >
               <input
                 type="number"
                 placeholder="ID #"
                 value={proposalIdToExecute}
                 onChange={(e) => setProposalIdToExecute(e.target.value)}
-                style={{ ...inputStyle, width: "35%" }}
+                style={inputStyle}
               />
               <button
                 type="button"
                 className={styles.btnTokenize}
-                style={{ flex: 1, margin: 0 }}
+                style={{
+                  margin: 0,
+                  borderRadius: "8px",
+                  fontWeight: 600,
+                }}
                 disabled={isProcessing || !proposalIdToExecute}
                 onClick={executeProposal}
               >
-                Execute Passed Vote
+                Execute Vote
               </button>
             </div>
 
-            {/* 3. Emergency Liquidation Section */}
-            <h4 className={styles.label} style={{ color: "#ef4444" }}>
-              Emergency Circuit Breaker
-            </h4>
-            <button
-              type="button"
-              className={styles.btnReject}
-              style={{ background: "#ef4444", color: "white", width: "100%" }}
-              disabled={isProcessing || asset.status === "LIQUIDATED"}
-              onClick={triggerEmergencyLiquidation}
+            <div
+              style={{
+                paddingTop: "12px",
+                borderTop: "1px solid #fee2e2",
+              }}
             >
-              {asset.status === "LIQUIDATED"
-                ? "✓ Asset Liquidated"
-                : "Trigger Emergency Liquidation"}
-            </button>
+              <div style={{ ...fieldLabelStyle, color: "#b91c1c" }}>
+                Emergency Circuit Breaker
+              </div>
+              <button
+                type="button"
+                disabled={isProcessing || asset.status === "LIQUIDATED"}
+                onClick={triggerEmergencyLiquidation}
+                style={{
+                  width: "100%",
+                  padding: "9px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid #dc2626",
+                  backgroundColor:
+                    asset.status === "LIQUIDATED" ? "#fef2f2" : "#dc2626",
+                  color: asset.status === "LIQUIDATED" ? "#b91c1c" : "#ffffff",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  cursor:
+                    isProcessing || asset.status === "LIQUIDATED"
+                      ? "not-allowed"
+                      : "pointer",
+                }}
+              >
+                {asset.status === "LIQUIDATED"
+                  ? "✓ Asset Liquidated"
+                  : "Trigger Emergency Liquidation"}
+              </button>
+            </div>
           </div>
         )}
       </div>
 
+      {/* Audit Log Excerpt */}
       <div className={styles.statusLogSection}>
-        <div className={styles.label}>Audit Log Excerpt</div>
+        <div style={fieldLabelStyle}>Audit Log Excerpt</div>
         <div className={styles.logList}>
           <div className={styles.logItem}>
-            <span>{new Date(asset.updatedAt).toLocaleDateString()}</span>{" "}
+            <span>{new Date(asset.updatedAt).toLocaleDateString()}</span>
             <strong>Status: {asset.status}</strong>
           </div>
           {selectedProduct && (
             <div className={styles.logItem}>
-              <span>Tranche</span>{" "}
+              <span>Tranche Gates</span>
               <strong>
-                {legalStatus} / {shariahStatus}
+                Legal {legalStatus} · Shariah {shariahStatus}
               </strong>
             </div>
           )}
           {isGovernanceActive && (
-            <div className={styles.logItem} style={{ color: "#3b82f6" }}>
-              <span>On-Chain</span>{" "}
-              <strong>
-                Gov: {activeGovernanceAddress.substring(0, 10)}...
-              </strong>
+            <div className={styles.logItem} style={{ color: "#047857" }}>
+              <span>On-Chain</span>
+              <strong>Gov {activeGovernanceAddress.slice(0, 10)}…</strong>
             </div>
           )}
         </div>

@@ -1,27 +1,16 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-
 import styles from "../../components/assets/assets.module.css";
-
 import { AssetSummary } from "../../components/assets/AssetSummary";
-
 import { AssetGovernance } from "../../components/assets/AssetGovernance";
-
 import { AssetContract } from "../../components/assets/AssetContract";
-
 import { AssetValuation } from "../../components/assets/AssetValuation";
-
 import { MarketActivityLog } from "../../components/assets/MarketActivityLog";
-
 import { DocumentVault } from "../../components/assets/DocumentVault";
-
 import { AuditLogDisplay } from "../../components/assets/AuditLogDisplay";
-
 import { MarketMetrics } from "../../components/assets/MarketMetrics";
-
 import { AssetProgressModule } from "../../components/assets/AssetProgressModule";
-import { SecondaryMarketMetrics } from "../../components/assets/SecondaryMarketMetrics";
 import { SecondaryMarketDashboard } from "../../components/assets/SecondaryMarketDashboard";
 import { DistributionRegistry } from "../../components/assets/DistributionRegistry";
 
@@ -35,20 +24,17 @@ export default function AssetDetail({
   params: Promise<AssetParams>;
 }) {
   // Unwrapping the async params (Required for Next.js 15+)
-
   const resolvedParams = React.use(params);
-
   const assetId = resolvedParams.id;
 
   const [asset, setAsset] = useState<any>(null);
-
   const [loading, setLoading] = useState(true);
+  const [selectedProductId, setSelectedProductId] = useState<string>("");
 
   const fetchAssetDetails = useCallback(async () => {
     try {
       const res = await fetch(
         `${process.env.NEXT_PUBLIC_API_URL}/admin/assets/${assetId}`,
-
         {
           credentials: "include",
         },
@@ -57,11 +43,9 @@ export default function AssetDetail({
       if (!res.ok) throw new Error("Asset not found");
 
       const data = await res.json();
-
       setAsset(data);
     } catch (err) {
       console.error("Fetch Error:", err);
-
       setAsset(null);
     } finally {
       setLoading(false);
@@ -72,19 +56,33 @@ export default function AssetDetail({
     fetchAssetDetails();
   }, [fetchAssetDetails]);
 
-  if (loading)
+  useEffect(() => {
+    const products = Array.isArray(asset?.products) ? asset.products : [];
+    if (
+      products.length > 0 &&
+      !products.some((p: any) => p.id === selectedProductId)
+    ) {
+      setSelectedProductId(products[0].id);
+    } else if (products.length === 0 && selectedProductId !== "") {
+      setSelectedProductId("");
+    }
+  }, [asset?.products, selectedProductId]);
+
+  if (loading) {
     return (
       <div className={styles.loadingOverlay}>
         Initializing Secure Context...
       </div>
     );
+  }
 
-  if (!asset)
+  if (!asset) {
     return (
       <div className={styles.errorState}>
         Asset Record Not Found: <code>{assetId}</code>
       </div>
     );
+  }
 
   return (
     <main className={styles.assetsPage}>
@@ -93,16 +91,17 @@ export default function AssetDetail({
           <span className={styles.breadcrumb}>
             Asset Management / {asset.type || "RWA"}
           </span>
-
           <h1>{asset.title}</h1>
-
           <code className={styles.assetIdBadge}>{asset.id}</code>
         </div>
 
         <div className={styles.headerActions}>
-          <button className={styles.btnSecondary}>Export Report</button>
+          <button type="button" className={styles.btnSecondary}>
+            Export Report
+          </button>
 
           <button
+            type="button"
             className={styles.btnPrimary}
             onClick={() => fetchAssetDetails()}
           >
@@ -111,46 +110,43 @@ export default function AssetDetail({
         </div>
       </header>
 
-      {/* Row 1: The Core Status Row */}
-
+      {/* Row 1: Core Status & Tranche Governance Row */}
       <div className={styles.gridContainer}>
         <AssetSummary asset={asset} />
 
-        <AssetProgressModule asset={asset} />
-
-        {/* Using onAction to stay consistent with your previous Governance component props */}
+        <AssetProgressModule
+          asset={asset}
+          selectedProductId={selectedProductId}
+        />
 
         <AssetGovernance
-          partner={asset.partner}
           asset={asset}
           onAction={fetchAssetDetails}
+          selectedProductId={selectedProductId}
+          onSelectProduct={setSelectedProductId}
         />
       </div>
 
       {/* Row 2: Financial & Contractual Row */}
-
       <div className={styles.gridContainer}>
         <MarketMetrics asset={asset} />
-
         <AssetContract asset={asset} />
-
         <AssetValuation asset={asset} />
       </div>
 
       {/* Row 3: Activity & Auditing Row */}
-
       <div className={styles.gridContainer}>
         <AuditLogDisplay assetId={asset.id} />
         <DistributionRegistry assetId={asset.id} />
         <MarketActivityLog assetId={asset.id} />
-        {/* <SecondaryMarketMetrics assetId={asset.id} /> */}
       </div>
 
-      {/* Row 4: Secondary Market (Full Width / Two Column) */}
+      {/* Row 4: Secondary Market */}
       <div style={{ marginTop: "1.5rem" }}>
         <SecondaryMarketDashboard assetId={asset.id} />
       </div>
 
+      {/* Row 5: Document Vault */}
       <div style={{ marginTop: "1.5rem" }}>
         <DocumentVault asset={asset} />
       </div>
