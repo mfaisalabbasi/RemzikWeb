@@ -64,8 +64,6 @@ export default function RecoveryCenter() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             reason: "Loss of device/privy access",
-            oldWallet: "dummy",
-            newWallet: "dummy",
           }),
         },
       );
@@ -96,7 +94,6 @@ export default function RecoveryCenter() {
     );
   }
 
-  // View 1: Active Verification Wizard
   if (isVerifying && request) {
     return (
       <RecoveryVerificationWizard
@@ -111,7 +108,6 @@ export default function RecoveryCenter() {
     );
   }
 
-  // View 2: Post-Submission Confirmation Screen
   if (successScreen && request) {
     return (
       <div className={styles.container}>
@@ -157,7 +153,6 @@ export default function RecoveryCenter() {
   return (
     <div className={styles.container}>
       {!request ? (
-        // View 3: Idle State (No Active Recovery)
         <div className={styles.idleCard}>
           <div className={styles.shieldIcon}>🛡️</div>
           <h3>Wallet Recovery Center</h3>
@@ -174,7 +169,6 @@ export default function RecoveryCenter() {
           </button>
         </div>
       ) : (
-        // View 4: Status & Timeline View
         <div className={styles.statusCard}>
           <div className={styles.headerRow}>
             <div>
@@ -246,7 +240,7 @@ export default function RecoveryCenter() {
               <p className={styles.mono}>
                 {request.newWallet && request.newWallet !== "dummy"
                   ? request.newWallet
-                  : "0x_secured_enclave"}
+                  : "Provisioned upon approval"}
               </p>
             </div>
           </div>
@@ -262,10 +256,24 @@ export default function RecoveryCenter() {
               </button>
             </div>
           )}
+
+          {request.status === "REJECTED" && (
+            <div className={styles.actionPrompt}>
+              <p>
+                This recovery request was rejected. You can initiate a new
+                recovery request to try again.
+              </p>
+              <button
+                className={styles.primaryButton}
+                onClick={() => setShowConfirmModal(true)}
+              >
+                Start New Recovery Request
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Confirmation Modal */}
       {showConfirmModal && (
         <div className={styles.modalOverlay}>
           <div className={styles.modalContent}>

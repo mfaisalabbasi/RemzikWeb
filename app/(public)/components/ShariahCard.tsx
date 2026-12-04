@@ -6,35 +6,37 @@ import { ShieldCheck, Scale, FileText, CheckCircle2 } from "lucide-react";
 interface ShariahCardProps {
   title: string;
   desc: string;
+  tag?: string;
   index: number;
 }
 
-export default function ShariahCard({ title, desc, index }: ShariahCardProps) {
-  // Assign icons based on card index/topic
-  const getIcon = (idx: number) => {
-    switch (idx) {
-      case 0:
-        return <ShieldCheck size={22} color="#059669" />;
-      case 1:
-        return <Scale size={22} color="#059669" />;
-      case 2:
-        return <FileText size={22} color="#059669" />;
-      case 3:
-        return <CheckCircle2 size={22} color="#059669" />;
-      default:
-        return <ShieldCheck size={22} color="#059669" />;
-    }
-  };
+const ICONS = [ShieldCheck, Scale, FileText, CheckCircle2];
+
+export default function ShariahCard({
+  title,
+  desc,
+  tag,
+  index,
+}: ShariahCardProps) {
+  const IconComponent = ICONS[index] || ShieldCheck;
 
   return (
-    <div className={styles.card}>
+    <article className={styles.card} role="listitem">
+      <div className={styles.cardTopAccent} />
+
       <div className={styles.cardHeader}>
-        <div className={styles.iconBox}>{getIcon(index)}</div>
+        <div className={styles.iconBox}>
+          <IconComponent size={20} strokeWidth={2.1} />
+        </div>
+
         <span className={styles.pillarNumber}>0{index + 1}</span>
       </div>
 
-      <h3 className={styles.title}>{title}</h3>
-      <p className={styles.desc}>{desc}</p>
-    </div>
+      <div className={styles.cardBody}>
+        {tag && <span className={styles.pillarTag}>{tag}</span>}
+        <h3 className={styles.title}>{title}</h3>
+        <p className={styles.desc}>{desc}</p>
+      </div>
+    </article>
   );
 }

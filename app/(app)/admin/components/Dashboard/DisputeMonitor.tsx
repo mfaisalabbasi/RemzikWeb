@@ -8,7 +8,6 @@ import {
   Clock,
   ArrowRight,
   User,
-  Hash,
   AlertCircle,
 } from "lucide-react";
 import { useAlert } from "@/app/integrations/Alert/AlertContext";
@@ -24,6 +23,7 @@ enum DisputeStatus {
 export function DisputeMonitor() {
   const [disputes, setDisputes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [resolvingId, setResolvingId] = useState<string | null>(null);
   const { showAlert } = useAlert();
 
   const fetchDisputes = useCallback(async () => {
@@ -34,7 +34,10 @@ export function DisputeMonitor() {
           credentials: "include",
         },
       );
-      if (!res.ok) throw new Error("Ledger sync failed");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Ledger sync failed");
+      }
       const data = await res.json();
 
       const active = data.filter((d: any) =>
@@ -42,7 +45,7 @@ export function DisputeMonitor() {
       );
       setDisputes(active);
     } catch (error: any) {
-      showAlert("error", error.message);
+      showAlert("error", error?.message || "Ledger sync failed");
     } finally {
       setLoading(false);
     }
@@ -57,25 +60,31 @@ export function DisputeMonitor() {
       status === DisputeStatus.RESOLVED_FAVOR_BUYER
         ? "REFUND BUYER"
         : "RELEASE TO SELLER";
-    const adminNote = prompt(`Official verdict for ${verdict}:`);
-    if (!adminNote) return;
+    const adminNote = window.prompt(`Official verdict for ${verdict}:`);
+    if (!adminNote || !adminNote.trim()) return;
 
     try {
+      setResolvingId(id);
       const res = await fetch(
         `${process.env.NEXT_PUBLIC_API_URL}/disputes/${id}/resolve`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ status, adminNote }),
+          body: JSON.stringify({ status, adminNote: adminNote.trim() }),
         },
       );
 
-      if (!res.ok) throw new Error("Settlement failed on ledger");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || "Settlement failed on ledger");
+      }
       showAlert("success", `Institutional Resolution: ${verdict} Completed`);
       fetchDisputes();
     } catch (err: any) {
-      showAlert("error", err.message);
+      showAlert("error", err?.message || "Settlement failed on ledger");
+    } finally {
+      setResolvingId(null);
     }
   };
 
@@ -110,83 +119,89 @@ export function DisputeMonitor() {
             No system friction detected.
           </div>
         ) : (
-          disputes.map((dispute: any) => (
-            <div key={dispute.id} className={styles.disputeCard}>
-              {/* Header: ID and Market Type */}
-              <div className={styles.cardHeader}>
-                <div className="flex items-center gap-3">
-                  <span className={styles.reference}>
-                    #{dispute.referenceId?.slice(-8).toUpperCase()}
-                  </span>
-                  <span className="text-[9px] bg-amber-50 text-amber-600 px-2 py-0.5 rounded font-black italic uppercase">
-                    {dispute.type.replace("_", " ")}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-bold uppercase">
-                  <Clock size={12} />{" "}
-                  {new Date(dispute.createdAt).toLocaleDateString()}
-                </div>
-              </div>
+          disputes.map((dispute: any) => {
+            const isBusy = resolvingId === dispute.id;
 
-              {/* Body: Grid split for reason and identity */}
-              <div className={styles.cardBody}>
-                <div>
-                  <p className={styles.label}>Dispute Reason</p>
-                  <p className={styles.reasonText}>
-                    {dispute.reason || "No detail provided"}
-                  </p>
-                </div>
-                <div>
-                  <p className={styles.label}>Case Identity</p>
-                  <div className={styles.identityBox}>
-                    <User size={14} className="text-slate-400" />
-                    <span className="text-[11px] font-mono font-bold text-slate-600">
-                      ID: {dispute.userId?.slice(0, 14)}...
+            return (
+              <div key={dispute.id} className={styles.disputeCard}>
+                <div className={styles.cardHeader}>
+                  <div className="flex items-center gap-3">
+                    <span className={styles.reference}>
+                      #{dispute.referenceId?.slice(-8).toUpperCase()}
                     </span>
+                    <span className="text-[9px] bg-amber-50 text-amber-600 px-2 py-0.5 rounded font-black italic uppercase">
+                      {dispute.type.replace("_", " ")}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-bold uppercase">
+                    <Clock size={12} />{" "}
+                    {new Date(dispute.createdAt).toLocaleDateString()}
+                  </div>
+                </div>
+
+                <div className={styles.cardBody}>
+                  <div>
+                    <p className={styles.label}>Dispute Reason</p>
+                    <p className={styles.reasonText}>
+                      {dispute.reason || "No detail provided"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className={styles.label}>Case Identity</p>
+                    <div className={styles.identityBox}>
+                      <User size={14} className="text-slate-400" />
+                      <span className="text-[11px] font-mono font-bold text-slate-600">
+                        ID: {dispute.userId?.slice(0, 14)}...
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className={styles.footer}>
+                  <div className="flex items-center gap-2 text-[10px] text-slate-400 italic">
+                    <AlertCircle size={12} /> Pending Final Settlement
+                  </div>
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        handleResolve(
+                          dispute.id,
+                          DisputeStatus.RESOLVED_FAVOR_BUYER,
+                        )
+                      }
+                      className={`${styles.actionButton} ${styles.refundBtn} group`}
+                    >
+                      <XCircle size={14} /> REFUND BUYER
+                      <ArrowRight
+                        size={12}
+                        className="opacity-0 group-hover:opacity-100 transition-all"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        handleResolve(
+                          dispute.id,
+                          DisputeStatus.RESOLVED_FAVOR_SELLER,
+                        )
+                      }
+                      className={`${styles.actionButton} ${styles.releaseBtn} group`}
+                    >
+                      <CheckCircle2 size={14} />{" "}
+                      {isBusy ? "SETTLING..." : "RELEASE TO SELLER"}
+                      <ArrowRight
+                        size={12}
+                        className="opacity-0 group-hover:opacity-100 transition-all"
+                      />
+                    </button>
                   </div>
                 </div>
               </div>
-
-              {/* Footer: Resolution Actions */}
-              <div className={styles.footer}>
-                <div className="flex items-center gap-2 text-[10px] text-slate-400 italic">
-                  <AlertCircle size={12} /> Pending Final Settlement
-                </div>
-                <div className="flex gap-3">
-                  <button
-                    onClick={() =>
-                      handleResolve(
-                        dispute.id,
-                        DisputeStatus.RESOLVED_FAVOR_BUYER,
-                      )
-                    }
-                    className={`${styles.actionButton} ${styles.refundBtn} group`}
-                  >
-                    <XCircle size={14} /> REFUND BUYER
-                    <ArrowRight
-                      size={12}
-                      className="opacity-0 group-hover:opacity-100 transition-all"
-                    />
-                  </button>
-                  <button
-                    onClick={() =>
-                      handleResolve(
-                        dispute.id,
-                        DisputeStatus.RESOLVED_FAVOR_SELLER,
-                      )
-                    }
-                    className={`${styles.actionButton} ${styles.releaseBtn} group`}
-                  >
-                    <CheckCircle2 size={14} /> RELEASE TO SELLER
-                    <ArrowRight
-                      size={12}
-                      className="opacity-0 group-hover:opacity-100 transition-all"
-                    />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

@@ -2,64 +2,86 @@
 
 import ShariahCard from "./ShariahCard";
 import styles from "@/app/(public)/styles/ShariahSection.module.css";
-import { Scale, CheckCircle2 } from "lucide-react";
+import { Scale, ShieldCheck } from "lucide-react";
+
+const principles = [
+  {
+    tag: "Pillar 01 • Structuring",
+    title: "Interest-Free Structures",
+    desc: "Investment products can be structured around Shariah-compliant financing and commercial arrangements, avoiding prohibited interest-based transactions.",
+  },
+  {
+    tag: "Pillar 02 • Backing",
+    title: "Real Asset Backing",
+    desc: "Investment products are linked to underlying real-world assets, with ownership rights and economic interests defined by their respective legal structures.",
+  },
+  {
+    tag: "Pillar 03 • Disclosure",
+    title: "Contractual Transparency",
+    desc: "Clear investment documentation, defined contractual rights, transparent fee structures and traceable transaction records support informed participation.",
+  },
+  {
+    tag: "Pillar 04 • Screening",
+    title: "Permissible Asset Activities",
+    desc: "Underlying assets and their associated activities are subject to screening and product-level Shariah review to assess their permissibility.",
+  },
+];
 
 export default function ShariahSection() {
-  const principles = [
-    {
-      title: "No Interest (Riba)",
-      desc: "Returns are derived strictly from tangible asset performance and commercial yield, avoiding all forms of interest.",
-    },
-    {
-      title: "Real Asset Ownership",
-      desc: "Each digital token represents verified fractional co-ownership in physical, revenue-generating real estate.",
-    },
-    {
-      title: "Contractual Clarity",
-      desc: "Transparent structures governed by clear legal disclosures and immutable smart contract execution.",
-    },
-    {
-      title: "Prohibited Activity Screening",
-      desc: "All underlying assets are rigorously vetted and screened against non-permissible activities.",
-    },
-  ];
-
   return (
-    <section className={styles.section} id="compliance">
+    <section
+      className={styles.section}
+      id="compliance"
+      aria-labelledby="shariah-heading"
+    >
       <div className={styles.container}>
-        <div className={styles.badge}>
-          <Scale size={13} color="#059669" />
-          <span>Shariah Governance & Compliance</span>
+        <div className={styles.header}>
+          <div className={styles.badge}>
+            <span className={styles.pulseDot} />
+            <Scale size={13} />
+            <span>Shariah Principles &amp; Governance</span>
+          </div>
+
+          <h2 id="shariah-heading" className={styles.title}>
+            Building on Principles of Islamic Finance
+          </h2>
+
+          <p className={styles.subtitle}>
+            Remzic supports Shariah-conscious real-asset investment through
+            transparent digital infrastructure, clear contractual structures and
+            product-level Shariah review by qualified advisers and participating
+            institutions.
+          </p>
         </div>
 
-        {/* Fixed className syntax error here */}
-        <h2 className={styles.title}>Ethical & Compliant By Design</h2>
-
-        <p className={styles.subtitle}>
-          Remzik operates under a stringent Shariah governance framework,
-          ensuring every tokenized asset represents genuine, permissible
-          ownership.
-        </p>
-
-        <div className={styles.grid}>
+        <div className={styles.grid} role="list">
           {principles.map((item, index) => (
             <ShariahCard
-              key={index}
+              key={item.title}
               index={index}
+              tag={item.tag}
               title={item.title}
               desc={item.desc}
             />
           ))}
         </div>
 
-        <div className={styles.footer}>
+        <div className={styles.footer} role="note">
           <div className={styles.footerIcon}>
-            <CheckCircle2 size={20} color="#059669" />
+            <ShieldCheck size={20} />
           </div>
-          <p className={styles.footerText}>
-            Continuous compliance audits are conducted during initial onboarding
-            and monitored dynamically throughout the asset lifecycle.
-          </p>
+
+          <div className={styles.footerBody}>
+            <span className={styles.footerLabel}>
+              Product-Level Shariah Governance
+            </span>
+            <p className={styles.footerText}>
+              Shariah governance is addressed at the investment product level
+              through qualified review, appropriate documentation and ongoing
+              governance processes. Remzic provides the technology
+              infrastructure supporting these workflows.
+            </p>
+          </div>
         </div>
       </div>
     </section>

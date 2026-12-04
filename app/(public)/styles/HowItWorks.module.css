@@ -1,26 +1,32 @@
-@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap");
-
 .section {
-  padding: 80px 24px 40px 24px;
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  padding: 96px 24px 72px 24px;
+  background:
+    radial-gradient(
+      circle at 50% 0%,
+      rgba(16, 185, 129, 0.06) 0%,
+      transparent 55%
+    ),
+    linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   position: relative;
   overflow: hidden;
   font-family:
     "Plus Jakarta Sans",
     -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
     sans-serif;
   color: #0f172a;
 }
 
 /* SECTION HEADER */
 .header {
-  max-width: 780px;
-  margin: 0 auto 70px auto;
+  max-width: 760px;
+  margin: 0 auto 64px auto;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
 .complianceBadge {
@@ -31,36 +37,37 @@
   border-radius: 9999px;
   background: #ecfdf5;
   border: 1px solid #a7f3d0;
-  color: #059669;
-  font-size: 0.725rem;
-  font-weight: 800;
+  color: #047857;
+  font-size: 0.72rem;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
 }
 
 .pulseDot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background-color: #059669;
-  box-shadow: 0 0 8px #059669;
+  background-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
 }
 
 .heading {
-  font-size: 2.5rem;
+  font-size: clamp(2rem, 3.6vw, 2.75rem);
   font-weight: 800;
   color: #0f172a;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.03em;
   margin: 0;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 
 .subheading {
   font-size: 1.05rem;
   color: #475569;
-  line-height: 1.6;
-  font-weight: 500;
+  line-height: 1.65;
+  font-weight: 400;
   margin: 0;
+  max-width: 660px;
 }
 
 /* TIMELINE CONTAINER & CONNECTOR */
@@ -72,40 +79,76 @@
 
 .timelineLine {
   position: absolute;
-  top: 36px;
-  left: 10%;
-  right: 10%;
-  height: 2px;
-  background: linear-gradient(90deg, #e2e8f0 0%, #059669 50%, #e2e8f0 100%);
+  top: 56px;
+  left: 8%;
+  right: 8%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(203, 213, 225, 0.25) 0%,
+    rgba(5, 150, 105, 0.45) 50%,
+    rgba(203, 213, 225, 0.25) 100%
+  );
   z-index: 1;
 }
 
 /* GRID LAYOUT */
 .timeline {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 1.5rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
   position: relative;
   z-index: 2;
 }
 
 /* STEP CARD */
 .stepCard {
+  position: relative;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 20px;
-  padding: 1.75rem 1.5rem;
+  padding: 24px 22px 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
+  justify-content: space-between;
+  gap: 18px;
+  overflow: hidden;
+  cursor: pointer;
+  outline: none;
+  transition:
+    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.28s ease,
+    box-shadow 0.28s ease;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px -12px rgba(15, 23, 42, 0.06);
 }
 
-.stepCard:hover {
-  transform: translateY(-6px);
-  border-color: #059669;
-  box-shadow: 0 20px 40px -15px rgba(5, 150, 105, 0.12);
+.cardTopAccent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #10b981, #059669);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.stepCard:hover,
+.stepCard:focus-visible,
+.stepCardActive {
+  transform: translateY(-4px);
+  border-color: rgba(5, 150, 105, 0.45);
+  box-shadow:
+    0 4px 12px rgba(15, 23, 42, 0.05),
+    0 20px 36px -16px rgba(5, 150, 105, 0.16);
+}
+
+.stepCard:hover .cardTopAccent,
+.stepCard:focus-visible .cardTopAccent,
+.stepCardActive .cardTopAccent {
+  opacity: 1;
 }
 
 /* CARD HEADER */
@@ -116,52 +159,74 @@
 }
 
 .iconBox {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  color: #059669;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.3s ease;
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease;
 }
 
-.stepCard:hover .iconBox {
+.stepCard:hover .iconBox,
+.stepCard:focus-visible .iconBox,
+.stepCardActive .iconBox {
   background: #059669;
-}
-
-.stepCard:hover .iconBox svg {
-  color: #ffffff !important;
+  border-color: #059669;
+  color: #ffffff;
 }
 
 .stepNumber {
-  font-family: "JetBrains Mono", monospace;
-  font-size: 1.5rem;
-  font-weight: 800;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.25rem;
+  font-weight: 700;
   color: #cbd5e1;
-  transition: color 0.3s ease;
+  transition: color 0.25s ease;
 }
 
-.stepCard:hover .stepNumber {
+.stepCard:hover .stepNumber,
+.stepCard:focus-visible .stepNumber,
+.stepCardActive .stepNumber {
   color: #059669;
 }
 
 /* CARD BODY */
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.stageTag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #059669;
+}
+
 .stepTitle {
-  font-size: 1.2rem;
-  font-weight: 800;
+  font-size: 1.15rem;
+  font-weight: 700;
   color: #0f172a;
   margin: 0;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
 }
 
 .stepDesc {
-  font-size: 0.875rem;
+  font-size: 0.88rem;
   color: #475569;
-  line-height: 1.6;
+  line-height: 1.62;
   margin: 0;
-  flex: 1;
 }
 
 /* CARD FOOTER */
@@ -170,33 +235,33 @@
   align-items: center;
   justify-content: space-between;
   border-top: 1px solid #f1f5f9;
-  padding-top: 0.75rem;
-  margin-top: 0.5rem;
+  padding-top: 12px;
 }
 
-.stepStage {
-  font-size: 0.7rem;
-  font-weight: 800;
-  text-transform: uppercase;
+.stepMeta {
+  font-size: 0.75rem;
+  font-weight: 600;
   color: #64748b;
-  letter-spacing: 0.05em;
 }
 
 .arrowIcon {
-  color: #cbd5e1;
-  transition: all 0.2s ease;
+  color: #94a3b8;
+  transition:
+    color 0.2s ease,
+    transform 0.2s ease;
 }
 
-.stepCard:hover .arrowIcon {
+.stepCard:hover .arrowIcon,
+.stepCard:focus-visible .arrowIcon,
+.stepCardActive .arrowIcon {
   color: #059669;
-  transform: translateX(4px);
+  transform: translate(2px, -2px);
 }
 
 /* RESPONSIVE DESIGN */
-@media (max-width: 1024px) {
+@media (max-width: 1080px) {
   .timeline {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 1.5rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .timelineLine {
@@ -206,18 +271,24 @@
 
 @media (max-width: 640px) {
   .section {
-    padding: 70px 16px;
+    padding: 72px 16px 48px 16px;
   }
 
-  .heading {
-    font-size: 1.85rem;
+  .header {
+    margin-bottom: 40px;
+  }
+
+  .subheading {
+    font-size: 0.96rem;
   }
 
   .timeline {
     grid-template-columns: 1fr;
+    gap: 14px;
   }
 
   .stepCard {
-    padding: 1.25rem;
+    padding: 20px 18px 16px 18px;
+    border-radius: 16px;
   }
 }

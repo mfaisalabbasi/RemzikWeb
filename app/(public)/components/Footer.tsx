@@ -42,9 +42,9 @@ export default function Footer() {
 
           <div className={styles.linkGroup}>
             <h4>Protocol</h4>
-            <Link href="#about">About Remzik</Link>
-            <a href="mailto:Remzik@gmail.com" className={styles.emailLink}>
-              <Mail size={14} /> Remzik@gmail.com
+            <Link href="#about">About Remzic</Link>
+            <a href="mailto:Remzic@gmail.com" className={styles.emailLink}>
+              <Mail size={14} /> Remzic@gmail.com
             </a>
           </div>
 
@@ -61,7 +61,7 @@ export default function Footer() {
       <div className={styles.bottomBar}>
         <div className={styles.bottomInner}>
           <p>
-            © {new Date().getFullYear()} Remzik Protocol. All rights reserved.
+            © {new Date().getFullYear()} Remzic Protocol. All rights reserved.
           </p>
           <p className={styles.complianceText}>
             Built with rigorous Shariah governance & immutable asset
