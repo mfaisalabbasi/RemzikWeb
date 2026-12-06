@@ -18,7 +18,7 @@ export default function ShariahCard({
   tag,
   index,
 }: ShariahCardProps) {
-  const IconComponent = ICONS[index] || ShieldCheck;
+  const IconComponent = ICONS[index % ICONS.length] || ShieldCheck;
 
   return (
     <article className={styles.card} role="listitem">

@@ -48,25 +48,25 @@ export default function AssetsPreview() {
   return (
     <section
       className={styles.section}
-      id="marketplace"
-      aria-labelledby="marketplace-heading"
+      id="asset-classes"
+      aria-labelledby="asset-classes-heading"
     >
       <div className={styles.header}>
         <div className={styles.complianceBadge}>
           <span className={styles.pulseDot} />
           <Layers size={13} />
-          <span>Real-Asset Investment Infrastructure</span>
+          <span>Initial Focus: Real Estate</span>
         </div>
 
-        <h2 id="marketplace-heading" className={styles.heading}>
-          Investment Opportunities Across Real Assets
+        <h2 id="asset-classes-heading" className={styles.heading}>
+          Built for Real Estate, Designed for Multi-Asset Expansion
         </h2>
 
         <p className={styles.subheading}>
-          Remzic provides integrated infrastructure for onboarding, evaluating
-          and managing real-world asset investment products. Starting with real
-          estate, the platform connects asset owners, investment institutions
-          and eligible investors through a connected digital ecosystem.
+          Remzic launches with institutional real estate workflows across
+          residential, commercial, and industrial properties, with modular
+          infrastructure designed to support additional real-world asset classes
+          over time.
         </p>
       </div>
 

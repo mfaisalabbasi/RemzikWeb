@@ -43,7 +43,7 @@ export default function ShariahSection() {
           </div>
 
           <h2 id="shariah-heading" className={styles.title}>
-            Building on Principles of Islamic Finance
+            Aligned with Islamic Finance Principles
           </h2>
 
           <p className={styles.subtitle}>

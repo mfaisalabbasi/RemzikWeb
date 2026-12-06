@@ -23,7 +23,7 @@ export default function AssetPreviewCard({
   description,
   status,
   image,
-  href = "/marketplace",
+  href = "/#asset-classes",
 }: AssetPreviewCardProps) {
   const isLive = status === "Live";
   const [imgSrc, setImgSrc] = useState<string>(image || "/slide2.png");
@@ -85,7 +85,7 @@ export default function AssetPreviewCard({
               <span className={styles.statusDot} />
               Institutional Evaluation
             </span>
-            <span className={styles.protocolTag}>RWA Standard</span>
+            <span className={styles.protocolTag}>Illustrative Scope</span>
           </div>
         )}
       </div>

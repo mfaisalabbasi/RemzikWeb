@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
 import styles from "@/app/(public)/styles/HeroSlider.module.css";
 import GetStartedCTA from "./GetStarted";
@@ -8,28 +8,28 @@ import { ShieldCheck } from "lucide-react";
 
 const slides = [
   {
-    title: "Invest in Prime Real Estate",
-    highlight: "Real Estate",
+    title: "Institutional Infrastructure for Real-World Assets",
+    highlight: "Real-World Assets",
     subtitle:
-      "Shariah-compliant digital ownership backed by audited physical assets.",
+      "Connecting asset originators, licensed financial institutions, and eligible investors through integrated workflows and Islamic finance governance—starting with real estate.",
     image: "/slider/real-estate.jpg",
-    badge: "Shariah-Compliant Tokenization",
+    badge: "Islamic Finance • RWA Infrastructure",
   },
   {
-    title: "Tokenized Institutional Assets",
-    highlight: "Institutional Assets",
+    title: "Structured Real Estate Investment Workflows",
+    highlight: "Investment Workflows",
     subtitle:
-      "Real yield, transparent smart contracts, and fractionized liquidity.",
+      "End-to-end digital data rooms, institutional due diligence, tranche configuration, and compliant blockchain tokenization where legally permitted.",
     image: "/slider/global-assets.jpg",
-    badge: "Audited Real-World Assets (RWA)",
+    badge: "Institutional-Led B2B2C Platform",
   },
   {
-    title: "Secure & Compliant Vaults",
-    highlight: "Compliant Vaults",
+    title: "Governed & Auditable Asset Administration",
+    highlight: "Asset Administration",
     subtitle:
-      "Built for long-term institutional and retail investors across KSA.",
+      "Built with multi-tenant institutional controls, role-based permissions, and transparent lifecycle reporting across global jurisdictions.",
     image: "/slider/secure.jpg",
-    badge: "Institutional Security Grade",
+    badge: "Multi-Jurisdictional Architecture",
   },
 ];
 
@@ -37,20 +37,20 @@ export default function HeroSlider() {
   const [current, setCurrent] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      handleNext();
-    }, 6000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const handleNext = () => {
+  const handleNext = useCallback(() => {
     setIsTransitioning(true);
     setTimeout(() => {
       setCurrent((prev) => (prev + 1) % slides.length);
       setIsTransitioning(false);
     }, 300);
-  };
+  }, []);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      handleNext();
+    }, 6000);
+    return () => clearInterval(interval);
+  }, [handleNext]);
 
   const goToSlide = (idx: number) => {
     if (idx === current) return;
@@ -81,7 +81,6 @@ export default function HeroSlider() {
             />
           </div>
         ))}
-        {/* Balanced neutral dark overlay so background images pop */}
         <div className={styles.overlay} />
       </div>
 

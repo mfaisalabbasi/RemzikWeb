@@ -2,9 +2,9 @@ import Link from "next/link";
 import { Scale, ArrowLeft, ShieldCheck } from "lucide-react";
 
 export const metadata = {
-  title: "Regulatory Compliance & Shariah Governance | Remzic Protocol",
+  title: "Regulatory Compliance & Shariah Governance | Remzic",
   description:
-    "Institutional governance, jurisdictional eligibility, and Shariah alignment framework for Remzic Protocol.",
+    "Institutional governance, jurisdictional eligibility, and Shariah alignment framework for Remzic.",
 };
 
 export default function RegulatoryCompliancePage() {
@@ -16,7 +16,7 @@ export default function RegulatoryCompliancePage() {
           className="mb-8 inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
         >
           <ArrowLeft size={16} />
-          <span>Back to Remzic Protocol</span>
+          <span>Back to Remzic</span>
         </Link>
 
         <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
@@ -28,7 +28,7 @@ export default function RegulatoryCompliancePage() {
           Regulatory Compliance &amp; Shariah Governance
         </h1>
         <p className="mt-3 text-sm text-slate-500">
-          Last updated: December 4, 2026
+          Last updated: December 5, 2026
         </p>
 
         <div className="mt-8 space-y-6 rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
@@ -53,7 +53,7 @@ export default function RegulatoryCompliancePage() {
               Platform operations incorporate verification workflows,
               organization-level role permissions, dispute and recovery review
               controls, and audit logging to support accountability across asset
-              onboarding, yield distributions, and settlement.
+              onboarding, distributions, and settlement.
             </p>
           </section>
 
@@ -75,13 +75,15 @@ export default function RegulatoryCompliancePage() {
               className="mt-0.5 shrink-0 text-emerald-700"
             />
             <span>
-              For institutional onboarding, compliance documentation, or
-              governance inquiries, reach out to{" "}
+              Platform infrastructure documentation only. Specific investment
+              offerings are governed by separate offering documents issued by
+              authorized partners. For institutional onboarding, compliance
+              documentation, or governance inquiries, reach out to{" "}
               <a
-                href="mailto:contact@remzic.io"
+                href="mailto:contact@remzic.com"
                 className="font-semibold text-emerald-800 underline"
               >
-                contact@remzic.io
+                contact@remzic.com
               </a>
               .
             </span>

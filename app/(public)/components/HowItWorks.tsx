@@ -40,7 +40,7 @@ const steps = [
     stageLabel: "Stage 04 • Lifecycle",
     title: "Investment Administration",
     desc: "Remzic supports investment operations through digital ownership records, transaction management, portfolio visibility, distributions, reconciliation and reporting.",
-    meta: "Yield, Audit & Reporting",
+    meta: "Distributions, Audit & Reporting",
     Icon: TrendingUp,
   },
 ];
@@ -61,7 +61,7 @@ export default function HowItWorks() {
         </div>
 
         <h2 id="how-it-works-heading" className={styles.heading}>
-          How Remzic Protocol Works
+          How Remzic Works
         </h2>
 
         <p className={styles.subheading}>

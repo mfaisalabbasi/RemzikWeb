@@ -60,7 +60,7 @@ export default function AboutRemzic() {
           </div>
 
           <h2 id="about-remzic-heading" className={styles.title}>
-            About Remzic Protocol
+            About Remzic
           </h2>
         </div>
 
@@ -68,23 +68,23 @@ export default function AboutRemzic() {
           {/* Main Description */}
           <div className={styles.mainTextCard}>
             <div className={styles.cardEyebrow}>
-              <span>Protocol Architecture &amp; Mandate</span>
+              <span>Platform Architecture &amp; Mandate</span>
             </div>
 
             <div className={styles.paragraphs}>
               <p className={styles.paragraph}>
-                Remzic Protocol is a global-first, Shariah-conscious real-asset
-                investment and tokenization platform connecting real-world asset
-                opportunities, authorized financial institutions and eligible
-                investors through integrated digital investment infrastructure
-                and blockchain-based ownership technology.
+                Remzic is a global real-world asset (RWA) investment and
+                tokenization platform connecting asset originators, authorized
+                financial institutions and eligible investors under Islamic
+                finance principles through integrated digital investment
+                infrastructure and compliant tokenization technology.
               </p>
 
               <p className={styles.paragraph}>
                 Our platform provides institutions with digital infrastructure
                 to onboard assets, evaluate opportunities, configure investment
                 products, manage investors, process transactions and oversee
-                investment administration. Eligible investors can participate
+                investment administration. Eligible investors participate
                 through appropriate institutional and regulatory arrangements.
               </p>
 
@@ -140,13 +140,13 @@ export default function AboutRemzic() {
 
           <div className={styles.statementBody}>
             <span className={styles.statementLabel}>
-              Global Infrastructure Vision
+              Globally Adaptable Architecture
             </span>
             <p className={styles.statementText}>
-              Remzic is building globally adaptable digital infrastructure for
-              real-asset investment, connecting asset owners, financial
-              institutions and investors through integrated technology,
-              institutional governance and blockchain-based ownership systems.
+              Remzic is engineered to support jurisdiction-specific legal
+              entities, currencies, regulatory permissions, KYC/AML providers,
+              tax rules and blockchain networks as the platform expands across
+              international markets.
             </p>
           </div>
         </div>

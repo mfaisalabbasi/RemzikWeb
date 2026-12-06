@@ -2,9 +2,9 @@ import Link from "next/link";
 import { FileText, ArrowLeft, ShieldCheck } from "lucide-react";
 
 export const metadata = {
-  title: "Terms of Service | Remzic Protocol",
+  title: "Terms of Service | Remzic",
   description:
-    "Terms governing access to and use of the Remzic Protocol real-world asset investment and tokenization infrastructure.",
+    "Terms governing access to and use of the Remzic real-world asset investment and tokenization infrastructure.",
 };
 
 export default function TermsOfServicePage() {
@@ -16,7 +16,7 @@ export default function TermsOfServicePage() {
           className="mb-8 inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800"
         >
           <ArrowLeft size={16} />
-          <span>Back to Remzic Protocol</span>
+          <span>Back to Remzic</span>
         </Link>
 
         <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-emerald-800">
@@ -28,7 +28,7 @@ export default function TermsOfServicePage() {
           Terms of Service
         </h1>
         <p className="mt-3 text-sm text-slate-500">
-          Last updated: December 4, 2026
+          Last updated: December 5, 2026
         </p>
 
         <div className="mt-8 space-y-6 rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
@@ -92,10 +92,10 @@ export default function TermsOfServicePage() {
             <span>
               Questions regarding these Terms of Service can be directed to{" "}
               <a
-                href="mailto:contact@remzic.io"
+                href="mailto:contact@remzic.com"
                 className="font-semibold text-emerald-800 underline"
               >
-                contact@remzic.io
+                contact@remzic.com
               </a>
               .
             </span>

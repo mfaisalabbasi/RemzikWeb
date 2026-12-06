@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import styles from "@/app/(public)/styles/GetStartedModal.module.css";
-import { ShieldCheck, ArrowRight, UserPlus, X } from "lucide-react";
+import { ShieldCheck, ArrowRight, Mail, X } from "lucide-react";
 
 interface ModalProps {
   open: boolean;
@@ -16,7 +16,6 @@ export default function GetStartedModal({ open, onClose }: ModalProps) {
 
   useEffect(() => setMounted(true), []);
 
-  // Prevent background scroll
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "auto";
     return () => {
@@ -24,7 +23,6 @@ export default function GetStartedModal({ open, onClose }: ModalProps) {
     };
   }, [open]);
 
-  // ESC to close
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -48,7 +46,6 @@ export default function GetStartedModal({ open, onClose }: ModalProps) {
       aria-modal="true"
     >
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        {/* Close Button */}
         <button
           className={styles.close}
           onClick={onClose}
@@ -57,26 +54,23 @@ export default function GetStartedModal({ open, onClose }: ModalProps) {
           <X size={20} />
         </button>
 
-        {/* Security Badge */}
         <div className={styles.badge}>
           <ShieldCheck size={14} color="#059669" />
-          <span>Remzik Protocol Portal</span>
+          <span>Remzic Institutional Portal</span>
         </div>
 
-        {/* Header */}
-        <h2 className={styles.heading}>Get Started</h2>
+        <h2 className={styles.heading}>Platform Access</h2>
         <p className={styles.subheading}>
-          Secure access to the Remzik Protocol platform. Authenticate to
-          continue and manage your investor or partner profile.
+          Authorized access for institutional partners, asset originators, and
+          eligible participants.
         </p>
 
-        {/* Single Card Layout */}
         <div className={`${styles.cards} ${styles.single}`}>
           <div className={styles.card}>
-            <h3>Platform Access</h3>
+            <h3>Workspace &amp; Account Portal</h3>
             <p>
-              Sign in securely to access your ecosystem dashboard, view asset
-              yields, and manage your portfolios.
+              Sign in to access your authorized workspace, or contact our team
+              for institutional onboarding and asset origination inquiries.
             </p>
 
             <div className={styles.actions}>
@@ -85,18 +79,18 @@ export default function GetStartedModal({ open, onClose }: ModalProps) {
                 onClick={handleNavigate}
                 className={styles.primary}
               >
-                <span>Login</span>
+                <span>Authorized Sign In</span>
                 <ArrowRight size={16} />
               </Link>
 
-              <Link
-                href="/auth/signup"
+              <a
+                href="mailto:contact@remzic.com?subject=Remzic%20Institutional%20Inquiry"
                 onClick={handleNavigate}
                 className={styles.secondary}
               >
-                <UserPlus size={16} />
-                <span>Create Account</span>
-              </Link>
+                <Mail size={16} />
+                <span>Institutional Inquiry</span>
+              </a>
             </div>
           </div>
         </div>
