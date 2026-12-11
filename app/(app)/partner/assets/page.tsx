@@ -9,6 +9,7 @@ import SubmitAssetModal from "./SubmitAssetModal";
 import StructureProductModal, {
   type CreateInvestmentProductPayload,
 } from "./StructureProductModal";
+import Alert from "@/app/integrations/Alert/Alert";
 import {
   createInvestmentProduct,
   getPartnerAssets,
@@ -155,7 +156,9 @@ export default function PartnerAssetsPage() {
   const [activeTab, setActiveTab] = useState<"ASSETS" | "PRODUCTS">("ASSETS");
   const [currency, setCurrency] = useState<string>("SAR");
   const [orgRole, setOrgRole] = useState<OrganizationRole | null>(null);
-  const [hasOrganization, setHasOrganization] = useState<boolean>(true);
+  const [hasOrganization, setHasOrganization] = useState<boolean>(false);
+  const [orgContextLoaded, setOrgContextLoaded] = useState<boolean>(false);
+  const [pageError, setPageError] = useState<string>("");
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -163,14 +166,22 @@ export default function PartnerAssetsPage() {
     useState<PartnerAssetRecord | null>(null);
 
   const canCreateOrStructure =
-    hasOrganization && (orgRole ? ASSET_WRITER_ROLES.includes(orgRole) : true);
+    orgContextLoaded &&
+    hasOrganization &&
+    orgRole !== null &&
+    ASSET_WRITER_ROLES.includes(orgRole);
 
   const fetchAssets = useCallback(async () => {
     try {
       const res = await getPartnerAssets();
       setAssets(Array.isArray(res) ? res : []);
-    } catch (err) {
+      setPageError("");
+    } catch (err: any) {
       console.error("Error fetching partner assets:", err);
+      setPageError(
+        err?.response?.data?.message ||
+          "Unable to load partner assets. Please refresh or verify your organization scope.",
+      );
     }
   }, []);
 
@@ -179,8 +190,14 @@ export default function PartnerAssetsPage() {
       const res = await getPartnerInvestmentProducts();
       const list = Array.isArray(res) ? res.map(normalizeProduct) : [];
       setProducts(list);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error fetching partner investment products:", err);
+      setPageError((prev) =>
+        prev
+          ? prev
+          : err?.response?.data?.message ||
+            "Unable to load investment products.",
+      );
     }
   }, []);
 
@@ -190,16 +207,18 @@ export default function PartnerAssetsPage() {
   }, [fetchAssets, fetchProducts]);
 
   useEffect(() => {
+    let active = true;
     const loadOrgContext = async () => {
       try {
         const [orgRes, user] = await Promise.all([
           getMyOrganization().catch(() => null),
           getCurrentUser().catch(() => null),
         ]);
+        if (!active) return;
+
         setHasOrganization(Boolean(orgRes?.organization));
-        if (orgRes?.currentRole) {
-          setOrgRole(orgRes.currentRole);
-        }
+        setOrgRole(orgRes?.currentRole ?? null);
+
         const orgCurrency =
           orgRes?.organization?.defaultCurrency ||
           (user as any)?.organization?.currency ||
@@ -207,17 +226,30 @@ export default function PartnerAssetsPage() {
           "SAR";
         setCurrency(String(orgCurrency));
       } catch {
-        // Keep default SAR
+        if (!active) return;
+        setHasOrganization(false);
+        setOrgRole(null);
+      } finally {
+        if (active) {
+          setOrgContextLoaded(true);
+        }
       }
     };
     loadOrgContext();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSaveProduct = async (
     payload: CreateInvestmentProductPayload,
     _existingId?: string,
   ) => {
-    if (!selectedAssetForProduct || !canCreateOrStructure) return;
+    if (!selectedAssetForProduct || !canCreateOrStructure) {
+      throw new Error(
+        "You are not authorized to structure investment products in this organization.",
+      );
+    }
 
     const created = await createInvestmentProduct(
       selectedAssetForProduct.id,
@@ -248,7 +280,9 @@ export default function PartnerAssetsPage() {
           .toLowerCase()
           .includes(query)
       : true;
-    const matchesStage = stageFilter ? a.stage === stageFilter : true;
+    const matchesStage = stageFilter
+      ? String(a.stage || "").toLowerCase() === stageFilter.toLowerCase()
+      : true;
     return matchesSearch && matchesStage;
   });
 
@@ -267,7 +301,6 @@ export default function PartnerAssetsPage() {
 
   return (
     <div className={styles.wrapper}>
-      {/* Header */}
       <div className={styles.headerWrapper}>
         <div>
           <div className={styles.breadcrumb}>
@@ -296,8 +329,17 @@ export default function PartnerAssetsPage() {
         )}
       </div>
 
-      {/* Organization Required Banner */}
-      {!hasOrganization && (
+      {pageError && (
+        <div style={{ marginBottom: "14px" }}>
+          <Alert
+            type="error"
+            message={pageError}
+            onClose={() => setPageError("")}
+          />
+        </div>
+      )}
+
+      {orgContextLoaded && !hasOrganization && (
         <div
           style={{
             display: "flex",
@@ -334,7 +376,6 @@ export default function PartnerAssetsPage() {
         </div>
       )}
 
-      {/* Asset vs Investment Product Scope Switcher */}
       <div
         style={{
           display: "flex",
@@ -380,7 +421,6 @@ export default function PartnerAssetsPage() {
         </button>
       </div>
 
-      {/* Filters */}
       <AssetsFilter
         search={search}
         onSearchChange={setSearch}
@@ -445,7 +485,6 @@ export default function PartnerAssetsPage() {
                     boxShadow: "0 1px 2px rgba(15, 23, 42, 0.04)",
                   }}
                 >
-                  {/* Card Header */}
                   <div>
                     <div
                       style={{
@@ -503,7 +542,6 @@ export default function PartnerAssetsPage() {
                       </span>
                     </div>
 
-                    {/* Financial Terms Grid */}
                     <div
                       style={{
                         display: "grid",
@@ -557,7 +595,6 @@ export default function PartnerAssetsPage() {
                     </div>
                   </div>
 
-                  {/* Dual-Gate Compliance Footer */}
                   <div
                     style={{
                       paddingTop: "12px",
@@ -618,7 +655,6 @@ export default function PartnerAssetsPage() {
         </div>
       )}
 
-      {/* Asset Onboarding Modal */}
       {showSubmitModal && canCreateOrStructure && (
         <SubmitAssetModal
           currency={currency}
@@ -627,7 +663,6 @@ export default function PartnerAssetsPage() {
         />
       )}
 
-      {/* Investment Product Structuring Modal */}
       {selectedAssetForProduct && canCreateOrStructure && (
         <StructureProductModal
           asset={selectedAssetForProduct}

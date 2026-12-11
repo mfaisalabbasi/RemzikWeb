@@ -19,7 +19,7 @@ import { WalletProvider } from "@/app/integrations/context/WalletContext";
 
 const PREFERRED_PORTAL_KEY = "remzik_preferred_portal";
 
-const ROUTE_ROLE_ACCESS: Array<{
+export const ROUTE_ROLE_ACCESS: Array<{
   prefix: string;
   exact?: boolean;
   roles: OrganizationRole[];
@@ -63,7 +63,7 @@ const ROUTE_ROLE_ACCESS: Array<{
   },
 ];
 
-function isPathAllowedForOrgRole(
+export function isPathAllowedForOrgRole(
   pathname: string,
   role?: OrganizationRole | null,
 ): boolean {
@@ -114,6 +114,10 @@ export default function PartnerLayout({
           return;
         }
 
+        if (orgData?.organization?.id) {
+          setStoredOrganizationId(orgData.organization.id);
+        }
+
         setUser(currentUser);
         setOrgContext(orgData);
         setLoading(false);
@@ -124,11 +128,46 @@ export default function PartnerLayout({
       }
     }
 
-    authorizeWorkspace();
+    void authorizeWorkspace();
     return () => {
       mounted = false;
     };
   }, [router]);
+
+  const refreshOrgContext = useCallback(async () => {
+    try {
+      const currentUser = await getCurrentUser();
+      const updatedOrg = await getMyOrganization().catch(() => null);
+
+      const isPartnerAccount = currentUser?.role === "PARTNER";
+      const hasActiveOrgMembership = Boolean(updatedOrg?.organization);
+
+      if (!isPartnerAccount && !hasActiveOrgMembership) {
+        router.replace("/auth/login");
+        return;
+      }
+
+      setUser(currentUser);
+      if (updatedOrg?.organization?.id) {
+        setStoredOrganizationId(updatedOrg.organization.id);
+      } else {
+        setStoredOrganizationId(null);
+      }
+      setOrgContext(updatedOrg);
+    } catch {
+      router.replace("/auth/login");
+    }
+  }, [router]);
+
+  useEffect(() => {
+    const handleOrgChanged = () => {
+      void refreshOrgContext();
+    };
+    window.addEventListener("remzik:org-changed", handleOrgChanged);
+    return () => {
+      window.removeEventListener("remzik:org-changed", handleOrgChanged);
+    };
+  }, [refreshOrgContext]);
 
   useEffect(() => {
     if (loading) return;
@@ -153,6 +192,7 @@ export default function PartnerLayout({
         await selectOrganizationContext(organizationId);
         const updatedOrg = await getMyOrganization().catch(() => null);
         setOrgContext(updatedOrg);
+        window.dispatchEvent(new Event("remzik:org-changed"));
         if (
           updatedOrg?.organization &&
           pathname &&
@@ -176,7 +216,7 @@ export default function PartnerLayout({
 
   if (loading) return <div>Loading...</div>;
 
-  const contentKey = orgContext?.organization?.id ?? "default";
+  const contentKey = `${orgContext?.organization?.id ?? "default"}:${orgContext?.currentRole ?? "none"}`;
   const canSwitchToInvestor = user?.role === "INVESTOR";
 
   return (

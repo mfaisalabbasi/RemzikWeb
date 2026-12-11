@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./assets.module.css";
+import Alert from "@/app/integrations/Alert/Alert";
+import { getOrgHeaders } from "@/app/integrations/api/organization";
 
 interface ProductTranche {
   id: string;
@@ -20,7 +22,7 @@ interface ProductTranche {
 
 interface AssetGovernanceProps {
   asset: any;
-  onAction: () => void;
+  onAction: () => void | Promise<void>;
   selectedProductId?: string;
   onSelectProduct?: (productId: string) => void;
 }
@@ -122,6 +124,8 @@ export const AssetGovernance = ({
   onSelectProduct,
 }: AssetGovernanceProps) => {
   const [isProcessing, setIsProcessing] = useState(false);
+  const [feedbackError, setFeedbackError] = useState("");
+  const [feedbackSuccess, setFeedbackSuccess] = useState("");
   const [proposalDesc, setProposalDesc] = useState("");
   const [proposalDuration, setProposalDuration] = useState("86400");
   const [proposalIdToExecute, setProposalIdToExecute] = useState("");
@@ -237,13 +241,21 @@ export const AssetGovernance = ({
     return Math.floor(s) * p;
   }, [totalSharesInput, sharePriceInput]);
 
-  // --- COMPLIANCE & WORKFLOW ACTIONS ---
+  const jsonHeaders = () => ({
+    "Content-Type": "application/json",
+    ...getOrgHeaders(),
+  });
 
   const updateAssetStatus = async (newStatus: string) => {
+    if (isProcessing) return;
+    setFeedbackError("");
+    setFeedbackSuccess("");
+
     let reason: string | null = null;
     if (newStatus === "REJECTED") {
       reason = prompt("Please provide a reason for rejecting this asset:");
-      if (!reason) return;
+      if (!reason || !reason.trim()) return;
+      reason = reason.trim();
     }
     if (!confirm(`Confirm asset status change to ${newStatus}?`)) return;
 
@@ -254,19 +266,19 @@ export const AssetGovernance = ({
         {
           method: "PATCH",
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: jsonHeaders(),
           body: JSON.stringify({ status: newStatus, rejectionReason: reason }),
         },
       );
       if (response.ok) {
-        alert(`✅ Asset status updated to ${newStatus}`);
-        onAction();
+        setFeedbackSuccess(`Asset status updated to ${newStatus}.`);
+        await onAction();
       } else {
         const error = await response.json().catch(() => ({}));
-        alert(`❌ Error: ${error.message || "Failed to update asset status"}`);
+        setFeedbackError(error.message || "Failed to update asset status.");
       }
     } catch {
-      alert("❌ Network error occurred while updating asset status.");
+      setFeedbackError("Network error occurred while updating asset status.");
     } finally {
       setIsProcessing(false);
     }
@@ -276,19 +288,26 @@ export const AssetGovernance = ({
     gate: ReviewGateType,
     decision: ReviewDecision,
   ) => {
+    if (isProcessing) return;
+    setFeedbackError("");
+    setFeedbackSuccess("");
+
     if (!selectedProduct) {
-      return alert("❌ Select a structured Investment Product tranche first.");
+      setFeedbackError("Select a structured Investment Product tranche first.");
+      return;
     }
 
     const gateLabel =
       gate === "LEGAL" ? "Legal Review" : "Islamic Finance (Shariah) Review";
     const productLabel = selectedProduct.productName || selectedProduct.id;
 
+    let rejectionReason: string | undefined;
     if (decision === "REJECTED") {
-      const reason = prompt(
+      const promptReason = prompt(
         `Enter rejection reason for ${gateLabel} on "${productLabel}":`,
       );
-      if (!reason || !reason.trim()) return;
+      if (!promptReason || !promptReason.trim()) return;
+      rejectionReason = promptReason.trim();
     }
 
     if (
@@ -301,8 +320,14 @@ export const AssetGovernance = ({
 
     const payload =
       gate === "LEGAL"
-        ? { legalReviewStatus: decision }
-        : { shariahReviewStatus: decision };
+        ? {
+            legalReviewStatus: decision,
+            ...(rejectionReason ? { rejectionReason } : {}),
+          }
+        : {
+            shariahReviewStatus: decision,
+            ...(rejectionReason ? { rejectionReason } : {}),
+          };
 
     setIsProcessing(true);
     try {
@@ -311,60 +336,67 @@ export const AssetGovernance = ({
         {
           method: "PATCH",
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: jsonHeaders(),
           body: JSON.stringify(payload),
         },
       );
 
       if (response.ok) {
-        alert(`✅ ${gateLabel} marked as ${decision} for "${productLabel}".`);
-        onAction();
+        setFeedbackSuccess(
+          `${gateLabel} marked as ${decision} for "${productLabel}".`,
+        );
+        await onAction();
       } else {
         const errorBody = await response.json().catch(() => ({}));
         const message = Array.isArray(errorBody.message)
           ? errorBody.message.join(", ")
           : errorBody.message ||
             `Request failed with status ${response.status}`;
-        alert(`❌ Error: ${message}`);
+        setFeedbackError(message);
       }
     } catch {
-      alert("❌ Network error occurred while updating compliance review.");
+      setFeedbackError(
+        "Network error occurred while updating compliance review.",
+      );
     } finally {
       setIsProcessing(false);
     }
   };
 
   const initializeTokenization = async () => {
+    if (isProcessing) return;
+    setFeedbackError("");
+    setFeedbackSuccess("");
+
     if (!selectedProduct) {
-      return alert(
-        "❌ Tranche Required: Partner must create a structured Investment Product tranche before tokenization.",
+      setFeedbackError(
+        "Partner must create a structured Investment Product tranche before tokenization.",
       );
+      return;
     }
 
     const sharesCount = Number(totalSharesInput);
     const sharePrice = Number(sharePriceInput);
 
     if (!Number.isFinite(sharesCount) || sharesCount <= 0) {
-      return alert(
-        "❌ Setup Error: Enter a valid 'Total Shares / Supply' greater than 0.",
-      );
+      setFeedbackError("Enter a valid 'Total Shares / Supply' greater than 0.");
+      return;
     }
     if (!Number.isFinite(sharePrice) || sharePrice <= 0) {
-      return alert(
-        "❌ Setup Error: Enter a valid 'Share Price' greater than 0.",
-      );
+      setFeedbackError("Enter a valid 'Share Price' greater than 0.");
+      return;
     }
 
     if (!isAssetApproved) {
-      return alert(
-        "❌ Compliance Gate: Physical asset must be APPROVED first.",
-      );
+      setFeedbackError("Physical asset must be APPROVED first.");
+      return;
     }
 
     if (!isLegalApproved || !isShariahApproved) {
-      return alert(
-        `❌ Compliance Gate: Both Legal Review (${legalStatus}) and Islamic Finance Review (${shariahStatus}) must be APPROVED before tokenizing "${selectedProduct.productName || selectedProduct.id}".`,
+      setFeedbackError(
+        `Both Legal Review (${legalStatus}) and Islamic Finance Review (${shariahStatus}) must be APPROVED before tokenizing "${selectedProduct.productName || selectedProduct.id}".`,
       );
+      return;
     }
 
     const targetLabel = `product tranche "${selectedProduct.productName || selectedProduct.id}"`;
@@ -384,31 +416,46 @@ export const AssetGovernance = ({
       const response = await fetch(endpoint, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: jsonHeaders(),
         body: JSON.stringify({
           totalShares: Math.floor(sharesCount),
           sharePrice,
         }),
       });
       if (response.ok) {
-        alert("✅ Tokenization Success.");
-        onAction();
+        setFeedbackSuccess(`Tokenization initialized for ${targetLabel}.`);
+        await onAction();
       } else {
         const error = await response.json().catch(() => ({}));
         const message = Array.isArray(error.message)
           ? error.message.join(", ")
           : error.message || "Tokenization request failed";
-        alert(`❌ Error: ${message}`);
+        setFeedbackError(message);
       }
     } catch {
-      alert("❌ Critical: Tokenization Service is unreachable.");
+      setFeedbackError("Tokenization Service is unreachable.");
     } finally {
       setIsProcessing(false);
     }
   };
 
   const createProposal = async () => {
-    if (!proposalDesc) return alert("❌ Define proposal description");
+    if (isProcessing) return;
+    setFeedbackError("");
+    setFeedbackSuccess("");
+
+    const cleanDesc = proposalDesc.trim();
+    const numericDuration = Number(proposalDuration);
+
+    if (!cleanDesc) {
+      setFeedbackError("Define a proposal description before submitting.");
+      return;
+    }
+    if (!Number.isFinite(numericDuration) || numericDuration <= 0) {
+      setFeedbackError("Select a valid positive voting duration.");
+      return;
+    }
+
     setIsProcessing(true);
     try {
       const response = await fetch(
@@ -416,76 +463,96 @@ export const AssetGovernance = ({
         {
           method: "POST",
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: jsonHeaders(),
           body: JSON.stringify({
-            desc: proposalDesc,
-            duration: Number(proposalDuration),
+            desc: cleanDesc,
+            duration: Math.floor(numericDuration),
             productId: selectedProduct?.id || null,
           }),
         },
       );
       if (response.ok) {
-        alert("✅ Proposal submitted to blockchain.");
+        setFeedbackSuccess("Proposal submitted to blockchain.");
         setProposalDesc("");
-        onAction();
+        await onAction();
       } else {
         const error = await response.json().catch(() => ({}));
-        alert(`❌ Error: ${error.message || "Failed to create proposal"}`);
+        setFeedbackError(error.message || "Failed to create proposal.");
       }
     } catch {
-      alert("❌ Governance Service unreachable.");
+      setFeedbackError("Governance Service unreachable.");
     } finally {
       setIsProcessing(false);
     }
   };
 
   const executeProposal = async () => {
-    if (!proposalIdToExecute)
-      return alert("❌ Enter a valid Proposal ID to execute.");
+    if (isProcessing) return;
+    setFeedbackError("");
+    setFeedbackSuccess("");
+
+    const numericId = Number(proposalIdToExecute.trim());
+    if (!Number.isInteger(numericId) || numericId <= 0) {
+      setFeedbackError(
+        "Enter a valid positive integer Proposal ID to execute.",
+      );
+      return;
+    }
     if (
       !confirm(
-        `Confirm execution of Proposal #${proposalIdToExecute}? Ensure voting deadline has passed and majority voted YES.`,
+        `Confirm execution of Proposal #${numericId}? Ensure voting deadline has passed and majority voted YES.`,
       )
-    )
+    ) {
       return;
+    }
 
     setIsProcessing(true);
     try {
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/governance/${asset.id}/execute/${proposalIdToExecute}`,
+        `${process.env.NEXT_PUBLIC_API_URL}/governance/${asset.id}/execute/${numericId}`,
         {
           method: "POST",
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: jsonHeaders(),
           body: JSON.stringify({
             productId: selectedProduct?.id || null,
           }),
         },
       );
       if (response.ok) {
-        alert(
-          `✅ Proposal #${proposalIdToExecute} successfully executed on-chain.`,
+        setFeedbackSuccess(
+          `Proposal #${numericId} successfully executed on-chain.`,
         );
         setProposalIdToExecute("");
-        onAction();
+        await onAction();
       } else {
         const error = await response.json().catch(() => ({}));
-        alert(`❌ Error: ${error.message || "Failed to execute proposal"}`);
+        setFeedbackError(error.message || "Failed to execute proposal.");
       }
     } catch {
-      alert("❌ Governance Execution Service unreachable.");
+      setFeedbackError("Governance Execution Service unreachable.");
     } finally {
       setIsProcessing(false);
     }
   };
 
   const triggerEmergencyLiquidation = async () => {
+    if (isProcessing) return;
+    setFeedbackError("");
+    setFeedbackSuccess("");
+
+    const scopeLabel = selectedProduct?.productName
+      ? `tranche "${selectedProduct.productName}"`
+      : `asset "${asset?.title || asset?.id}"`;
+
     if (
       !confirm(
-        "⚠️ CRITICAL: Trigger Emergency Liquidation? This is immutable and pauses all token transfers.",
+        `CRITICAL: Trigger Emergency Liquidation for ${scopeLabel}? This pauses token transfers via liquidation activation.`,
       )
-    )
+    ) {
       return;
+    }
+
     setIsProcessing(true);
     try {
       const response = await fetch(
@@ -493,25 +560,29 @@ export const AssetGovernance = ({
         {
           method: "POST",
           credentials: "include",
-          headers: { "Content-Type": "application/json" },
+          headers: jsonHeaders(),
           body: JSON.stringify({
             productId: selectedProduct?.id || null,
           }),
         },
       );
       if (response.ok) {
-        alert("✅ Emergency Liquidation proposal signal sent and executed.");
-        onAction();
+        setFeedbackSuccess(`Emergency Liquidation executed for ${scopeLabel}.`);
+        await onAction();
       } else {
         const error = await response.json().catch(() => ({}));
-        alert(`❌ Error: ${error.message || "Failed to trigger liquidation"}`);
+        setFeedbackError(error.message || "Failed to trigger liquidation.");
       }
     } catch {
-      alert("❌ Critical: Governance Service is unreachable.");
+      setFeedbackError("Governance Service is unreachable.");
     } finally {
       setIsProcessing(false);
     }
   };
+
+  const formattedUpdatedAt = asset?.updatedAt
+    ? new Date(asset.updatedAt).toLocaleDateString()
+    : "N/A";
 
   return (
     <div className={styles.card}>
@@ -540,8 +611,27 @@ export const AssetGovernance = ({
         </span>
       </div>
 
+      {feedbackError && (
+        <div style={{ marginBottom: "10px" }}>
+          <Alert
+            type="error"
+            message={feedbackError}
+            onClose={() => setFeedbackError("")}
+          />
+        </div>
+      )}
+
+      {feedbackSuccess && (
+        <div style={{ marginBottom: "10px" }}>
+          <Alert
+            type="success"
+            message={feedbackSuccess}
+            onClose={() => setFeedbackSuccess("")}
+          />
+        </div>
+      )}
+
       <div className={styles.actionColumn}>
-        {/* Step 1: Asset Diligence */}
         <button
           type="button"
           className={styles.btnApprove}
@@ -553,11 +643,10 @@ export const AssetGovernance = ({
           }}
         >
           {isAssetApproved
-            ? "✓ Asset Due Diligence Approved"
+            ? "Asset Due Diligence Approved"
             : "Approve Physical Asset"}
         </button>
 
-        {/* Step 2: Tranche Selector & Compliance Gates */}
         {products.length > 0 ? (
           <div style={surfaceCardStyle}>
             <label htmlFor="tranche-select" style={fieldLabelStyle}>
@@ -578,7 +667,6 @@ export const AssetGovernance = ({
 
             {selectedProduct && (
               <div style={{ marginTop: "14px" }}>
-                {/* Gate Status Matrix */}
                 <div
                   style={{
                     display: "flex",
@@ -638,7 +726,6 @@ export const AssetGovernance = ({
                   </div>
                 </div>
 
-                {/* Legal Decision Row */}
                 <div style={{ marginBottom: "10px" }}>
                   <div style={fieldLabelStyle}>Legal Review</div>
                   <div
@@ -681,7 +768,7 @@ export const AssetGovernance = ({
                           isProcessing || isSelectedProductTokenized ? 0.55 : 1,
                       }}
                     >
-                      {legalStatus === "APPROVED" ? "✓ Approved" : "Approve"}
+                      {legalStatus === "APPROVED" ? "Approved" : "Approve"}
                     </button>
 
                     <button
@@ -713,12 +800,11 @@ export const AssetGovernance = ({
                           isProcessing || isSelectedProductTokenized ? 0.55 : 1,
                       }}
                     >
-                      {legalStatus === "REJECTED" ? "✕ Rejected" : "Reject"}
+                      {legalStatus === "REJECTED" ? "Rejected" : "Reject"}
                     </button>
                   </div>
                 </div>
 
-                {/* Shariah Decision Row */}
                 <div>
                   <div style={fieldLabelStyle}>Islamic Finance (Shariah)</div>
                   <div
@@ -761,7 +847,7 @@ export const AssetGovernance = ({
                           isProcessing || isSelectedProductTokenized ? 0.55 : 1,
                       }}
                     >
-                      {shariahStatus === "APPROVED" ? "✓ Approved" : "Approve"}
+                      {shariahStatus === "APPROVED" ? "Approved" : "Approve"}
                     </button>
 
                     <button
@@ -793,7 +879,7 @@ export const AssetGovernance = ({
                           isProcessing || isSelectedProductTokenized ? 0.55 : 1,
                       }}
                     >
-                      {shariahStatus === "REJECTED" ? "✕ Rejected" : "Reject"}
+                      {shariahStatus === "REJECTED" ? "Rejected" : "Reject"}
                     </button>
                   </div>
                 </div>
@@ -816,7 +902,6 @@ export const AssetGovernance = ({
           </div>
         )}
 
-        {/* Step 3: Tokenization Parameters & Execution */}
         {hasStructuredTranche && !isAlreadyTokenized && (
           <div style={surfaceCardStyle}>
             <div
@@ -893,7 +978,7 @@ export const AssetGovernance = ({
             }}
           >
             {isAlreadyTokenized
-              ? "✓ Ledger Initialized"
+              ? "Ledger Initialized"
               : "Initialize Tokenization"}
           </button>
         )}
@@ -926,7 +1011,6 @@ export const AssetGovernance = ({
           {asset.status === "REJECTED" ? "Asset Rejected" : "Reject Asset"}
         </button>
 
-        {/* On-Chain DAO Governance Controls */}
         {isGovernanceActive && (
           <div
             style={{
@@ -986,6 +1070,7 @@ export const AssetGovernance = ({
             >
               <input
                 type="number"
+                min={1}
                 placeholder="ID #"
                 value={proposalIdToExecute}
                 onChange={(e) => setProposalIdToExecute(e.target.value)}
@@ -995,7 +1080,6 @@ export const AssetGovernance = ({
                 type="button"
                 className={styles.btnTokenize}
                 style={{
-                  margin: 0,
                   borderRadius: "8px",
                   fontWeight: 600,
                 }}
@@ -1036,7 +1120,7 @@ export const AssetGovernance = ({
                 }}
               >
                 {asset.status === "LIQUIDATED"
-                  ? "✓ Asset Liquidated"
+                  ? "Asset Liquidated"
                   : "Trigger Emergency Liquidation"}
               </button>
             </div>
@@ -1044,12 +1128,11 @@ export const AssetGovernance = ({
         )}
       </div>
 
-      {/* Audit Log Excerpt */}
       <div className={styles.statusLogSection}>
         <div style={fieldLabelStyle}>Audit Log Excerpt</div>
         <div className={styles.logList}>
           <div className={styles.logItem}>
-            <span>{new Date(asset.updatedAt).toLocaleDateString()}</span>
+            <span>{formattedUpdatedAt}</span>
             <strong>Status: {asset.status}</strong>
           </div>
           {selectedProduct && (

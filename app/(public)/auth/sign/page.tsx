@@ -38,6 +38,10 @@ const DEFAULT_CLAIM_CONTRACT =
   process.env.NEXT_PUBLIC_CLAIM_CONTRACT_ADDRESS ||
   "0x0000000000000000000000000000000000000000";
 
+const ALLOW_DEV_RPC_IMPERSONATION =
+  process.env.NEXT_PUBLIC_ALLOW_DEV_RPC_IMPERSONATION === "true" ||
+  process.env.NODE_ENV === "development";
+
 function normalizeAddress(address?: string | null): string {
   if (!address) {
     return "";
@@ -176,7 +180,6 @@ function SecureSignPageContent() {
     searchParams.get("claimId") || searchParams.get("batchId") || "";
   const proposalId = searchParams.get("proposalId") || "";
 
-  // Secondary Market Flow Detectors
   const listingId = searchParams.get("listingId") || "";
   const tradeId = searchParams.get("tradeId") || "";
   const isCancellation = searchParams.get("cancel") === "true";
@@ -186,7 +189,6 @@ function SecureSignPageContent() {
   const expectedWalletAddress = normalizeAddress(expectedWalletFromUrl);
   const autoAuth = searchParams.get("autoAuth") === "true";
 
-  // Flow detectors
   const isClaimFlow =
     Boolean(claimId) ||
     searchParams.has("claimId") ||
@@ -210,7 +212,6 @@ function SecureSignPageContent() {
     (autoAuth || Boolean(token)) && Boolean(expectedWalletAddress);
   const effectiveAuthenticated = authenticated || isBypassedAuth;
 
-  // 🚀 AUTOMATIC PRIVY CUSTOM TOKEN AUTHENTICATION ON MOUNT
   useEffect(() => {
     if (!token || !ready || authAttemptedRef.current) return;
     authAttemptedRef.current = true;
@@ -310,7 +311,6 @@ function SecureSignPageContent() {
     };
   }, [encodedPayload, isClaimFlow, sessionId, contractAddressParam]);
 
-  // 🛡️ Display Address Helper
   const displayAddress = useMemo(() => {
     if (expectedWalletAddress) return expectedWalletAddress;
     return normalizeAddress(wallets?.[0]?.address);
@@ -319,12 +319,10 @@ function SecureSignPageContent() {
   const isWalletReady =
     ready && effectiveAuthenticated && Boolean(displayAddress);
 
-  // 🚀 DUAL-BRIDGE: Supports Mobile Native WebView AND Web Dashboard Iframe
   const postToNative = useCallback((message: Record<string, unknown>) => {
     if (typeof window === "undefined") return;
     const jsonString = JSON.stringify(message);
 
-    // 1. Mobile React Native WebView Bridge
     const bridge = (
       window as Window & {
         ReactNativeWebView?: {
@@ -337,10 +335,13 @@ function SecureSignPageContent() {
       bridge.postMessage(jsonString);
     }
 
-    // 2. Web Parent Iframe Bridge (Seamless Web Modal Auto-Close)
     try {
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage(jsonString, "*");
+        const targetOrigin =
+          window.location.origin && window.location.origin !== "null"
+            ? window.location.origin
+            : "*";
+        window.parent.postMessage(jsonString, targetOrigin);
       }
     } catch (e) {
       console.warn("⚠️ Failed to post message to parent window:", e);
@@ -372,7 +373,6 @@ function SecureSignPageContent() {
     let targetWallet: any = null;
     let provider: any = null;
 
-    // 🚀 STEP 1: Scan for mounted embedded wallet
     for (let i = 0; i < 20; i++) {
       const allWallets = [
         ...(wallets || []),
@@ -388,7 +388,7 @@ function SecureSignPageContent() {
         );
       }
 
-      if (!targetWallet && allWallets.length > 0) {
+      if (!targetWallet && !expectedWalletAddress && allWallets.length > 0) {
         targetWallet = allWallets[0];
       }
 
@@ -396,7 +396,6 @@ function SecureSignPageContent() {
       await new Promise((r) => setTimeout(r, 150));
     }
 
-    // 🚀 STEP 2: Comprehensive Provider Resolver
     try {
       if (
         targetWallet &&
@@ -415,8 +414,7 @@ function SecureSignPageContent() {
       console.warn("⚠️ Provider resolution attempt:", e);
     }
 
-    // 🚀 STEP 3: Fallback RPC Provider with Hardhat Account Impersonation
-    if (!provider) {
+    if (!provider && ALLOW_DEV_RPC_IMPERSONATION) {
       const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || "http://127.0.0.1:8545";
 
       provider = {
@@ -481,11 +479,44 @@ function SecureSignPageContent() {
       };
     }
 
-    // 🚀 FIX: Prioritize connected Privy/target wallet address so voting matches the active signer holding tokens
+    if (!provider) {
+      const message =
+        "Wallet provider is unavailable. Please reconnect your Privy wallet and try again.";
+      setStatus("error");
+      setErrorMessage(message);
+      postToNative({
+        type: isVoteFlow
+          ? "VOTE_FAILED"
+          : isClaimFlow
+            ? "CLAIM_FAILED"
+            : isSecondaryTradeFlow
+              ? "TRADE_FAILED"
+              : "TX_FAILED",
+        [isVoteFlow
+          ? "proposalId"
+          : isClaimFlow
+            ? "claimId"
+            : isSecondaryListingFlow
+              ? "listingId"
+              : isSecondaryTradeFlow
+                ? "tradeId"
+                : "investmentId"]: sessionId,
+        ...(investmentId ? { investmentId } : {}),
+        walletAddress: expectedWalletAddress || displayAddress || "",
+        error: message,
+        isCancellation,
+      });
+      return;
+    }
+
     const signerAddress =
       normalizeAddress(targetWallet?.address) ||
       expectedWalletAddress ||
       displayAddress;
+
+    if (!isValidEvmAddress(signerAddress)) {
+      throw new Error("Unable to resolve a valid signing wallet address.");
+    }
 
     const successType = isVoteFlow
       ? "VOTE_SUCCESS"
@@ -528,7 +559,6 @@ function SecureSignPageContent() {
         expectedVaultAddress,
       } = parsedPayload;
 
-      // Universal Allowance & Approval Check
       if (approvalPayload) {
         setStatusMessage("Checking token allowance...");
 
@@ -694,7 +724,6 @@ function SecureSignPageContent() {
     postToNative,
   ]);
 
-  // 🚀 AUTO-TRIGGER SIGNING ONCE WALLET & SESSION ARE READY
   useEffect(() => {
     if (
       !hasAutoStartedRef.current &&
@@ -929,6 +958,7 @@ function SecureSignPageContent() {
             <button
               type="button"
               onClick={() => {
+                hasAutoStartedRef.current = false;
                 setErrorMessage("");
                 setStatus("idle");
               }}

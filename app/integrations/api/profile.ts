@@ -1,57 +1,78 @@
-export const getProfile = async () => {
-  const res = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL}/partners/profile`,
-    { credentials: "include" },
-  );
+import api from "../lib/axios";
+import { getOrgHeaders } from "./organization";
 
-  if (!res.ok) throw new Error("Failed profile");
+export interface PartnerProfileResponse {
+  id: string;
+  userId?: string;
+  name?: string | null;
+  fullName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  role?: string | null;
+  currency?: string | null;
+  avatar?: string | null;
+  kycStatus?: string | null;
+  kycVerifiedAt?: string | null;
+  organizationId?: string | null;
+  organizationRole?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
 
-  return res.json();
+export interface PartnerProfileStatsResponse {
+  totalAssets?: number;
+  activeTranches?: number;
+  totalFunded?: number;
+  investorsCount?: number;
+  pendingDistributions?: number;
+  [key: string]: unknown;
+}
+
+export const getProfile = async (
+  overrideOrgId?: string | null,
+): Promise<PartnerProfileResponse> => {
+  const res = await api.get("/partners/profile", {
+    headers: getOrgHeaders(overrideOrgId),
+    withCredentials: true,
+  });
+  return res.data as PartnerProfileResponse;
 };
 
-export const updateProfile = async (data: any) => {
-  const res = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL}/partners/profile`,
-    {
-      method: "PATCH",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(data),
-    },
-  );
-
-  if (!res.ok) throw new Error("Update failed");
-
-  return res.json();
+export const updateProfile = async (
+  data: Record<string, unknown>,
+  overrideOrgId?: string | null,
+): Promise<PartnerProfileResponse> => {
+  const res = await api.patch("/partners/profile", data, {
+    headers: getOrgHeaders(overrideOrgId),
+    withCredentials: true,
+  });
+  return res.data as PartnerProfileResponse;
 };
 
-export const getProfileStats = async () => {
-  const res = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL}/partners/profile/stats`,
-    { credentials: "include" },
-  );
-
-  if (!res.ok) throw new Error("Failed stats");
-
-  return res.json();
+export const getProfileStats = async (
+  overrideOrgId?: string | null,
+): Promise<PartnerProfileStatsResponse | null> => {
+  const res = await api.get("/partners/profile/stats", {
+    headers: getOrgHeaders(overrideOrgId),
+    withCredentials: true,
+  });
+  return (res.data ?? null) as PartnerProfileStatsResponse | null;
 };
 
-export const uploadAvatar = async (file: File) => {
+export const uploadAvatar = async (
+  file: File,
+  overrideOrgId?: string | null,
+): Promise<PartnerProfileResponse> => {
   const formData = new FormData();
   formData.append("file", file);
 
-  const res = await fetch(
-    `${process.env.NEXT_PUBLIC_API_URL}/partners/profile/avatar`,
-    {
-      method: "POST",
-      body: formData,
-      credentials: "include",
+  const res = await api.post("/partners/profile/avatar", formData, {
+    headers: {
+      ...getOrgHeaders(overrideOrgId),
+      "Content-Type": "multipart/form-data",
     },
-  );
+    withCredentials: true,
+  });
 
-  if (!res.ok) throw new Error("Avatar upload failed");
-
-  return res.json();
+  return res.data as PartnerProfileResponse;
 };

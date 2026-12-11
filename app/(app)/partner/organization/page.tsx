@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   createOrganization,
   getMyOrganization,
+  getOrganizationContext,
   getStoredOrganizationId,
   getOrganizationAuditLogs,
   inviteOrganizationMember,
@@ -48,7 +49,6 @@ const ROLES: OrganizationRole[] = [
   "VIEWER",
 ];
 
-// Admins can transition active/suspended/revoked members; INVITED requires explicit acceptance
 const ADMIN_MUTABLE_STATUSES: OrganizationMemberStatus[] = [
   "ACTIVE",
   "SUSPENDED",
@@ -113,21 +113,43 @@ function getVerificationBadgeStyle(status: string): {
   }
 }
 
+function emitOrgContextChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("remzik:org-changed"));
+  }
+}
+
+function clearClientSessionAndRedirectToLogin() {
+  if (typeof window === "undefined") return;
+  try {
+    setStoredOrganizationId(null);
+    localStorage.removeItem("token");
+    localStorage.removeItem("accessToken");
+    localStorage.removeItem("refreshToken");
+    localStorage.removeItem("user");
+    sessionStorage.clear();
+  } catch {
+    // ignore storage errors
+  }
+  window.location.href = "/login";
+}
+
 export default function PartnerOrganizationPage() {
   const { showAlert } = useAlert();
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [orgData, setOrgData] = useState<MyOrganizationResponse | null>(null);
+  const [canCreateOrganization, setCanCreateOrganization] = useState(false);
   const [members, setMembers] = useState<OrganizationMemberItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<OrganizationAuditLogItem[]>([]);
+  const [auditForbidden, setAuditForbidden] = useState(false);
   const [auditFilter, setAuditFilter] = useState("");
   const [refreshingAudit, setRefreshingAudit] = useState(false);
   const [switchingOrg, setSwitchingOrg] = useState(false);
   const [leavingOrg, setLeavingOrg] = useState(false);
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
 
-  // Create / Edit Org Form State
   const [orgForm, setOrgForm] = useState({
     legalName: "",
     tradingName: "",
@@ -139,7 +161,6 @@ export default function PartnerOrganizationPage() {
   });
   const [savingOrg, setSavingOrg] = useState(false);
 
-  // Invite Member State
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<OrganizationRole>("ORIGINATOR");
   const [inviting, setInviting] = useState(false);
@@ -151,11 +172,15 @@ export default function PartnerOrganizationPage() {
 
   const loadAuditTrail = useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshingAudit(true);
+    setAuditForbidden(false);
     try {
       const logs = await getOrganizationAuditLogs(100);
       setAuditLogs(Array.isArray(logs) ? logs : []);
-    } catch {
+    } catch (err: any) {
       setAuditLogs([]);
+      if (err?.response?.status === 403) {
+        setAuditForbidden(true);
+      }
     } finally {
       if (showSpinner) setRefreshingAudit(false);
     }
@@ -167,9 +192,16 @@ export default function PartnerOrganizationPage() {
         setLoading(true);
       }
       setLoadError(null);
+      setAuditForbidden(false);
       try {
-        const me = await getMyOrganization();
+        const [me, context] = await Promise.all([
+          getMyOrganization(),
+          getOrganizationContext().catch(() => null),
+        ]);
         setOrgData(me);
+        setCanCreateOrganization(
+          Boolean((context as any)?.canCreateOrganization),
+        );
 
         if (me?.organization) {
           setStoredOrganizationId(me.organization.id);
@@ -184,7 +216,7 @@ export default function PartnerOrganizationPage() {
           });
 
           const [memberList] = await Promise.all([
-            listOrganizationMembers(),
+            listOrganizationMembers().catch(() => []),
             me.currentRole && AUDIT_READER_ROLES.includes(me.currentRole)
               ? loadAuditTrail(false)
               : Promise.resolve(),
@@ -205,6 +237,10 @@ export default function PartnerOrganizationPage() {
           setAuditLogs([]);
         }
       } catch (err: any) {
+        if (err?.response?.status === 401 || err?.response?.status === 403) {
+          clearClientSessionAndRedirectToLogin();
+          return;
+        }
         const message =
           err?.response?.data?.message ||
           "Unable to load organization workspace.";
@@ -266,6 +302,7 @@ export default function PartnerOrganizationPage() {
       await selectOrganizationContext(nextOrgId);
       showAlert("success", "Switched active organization context.");
       await loadOrganization({ silent: true });
+      emitOrgContextChanged();
     } catch (err: any) {
       showAlert(
         "error",
@@ -287,6 +324,16 @@ export default function PartnerOrganizationPage() {
     try {
       const result = await leaveOrganization();
       setStoredOrganizationId(result?.nextOrganizationId ?? null);
+
+      if ((result as any)?.accountDeactivated) {
+        showAlert(
+          "success",
+          "You have left the organization. Your employee workspace access has been closed.",
+        );
+        clearClientSessionAndRedirectToLogin();
+        return;
+      }
+
       showAlert(
         "success",
         result?.nextOrganizationId
@@ -294,6 +341,7 @@ export default function PartnerOrganizationPage() {
           : "Left organization. Your active organization context has been cleared.",
       );
       await loadOrganization({ silent: true });
+      emitOrgContextChanged();
     } catch (err: any) {
       showAlert(
         "error",
@@ -349,6 +397,13 @@ export default function PartnerOrganizationPage() {
   const handleSaveOrg = async (e: React.FormEvent) => {
     e.preventDefault();
     if (savingOrg) return;
+    if (!hasOrg && !canCreateOrganization) {
+      showAlert(
+        "error",
+        "Only registered partners can create a new organization.",
+      );
+      return;
+    }
     if (hasOrg && !isOrgAdmin) {
       showAlert("error", "Only ORG_ADMIN can update organization details.");
       return;
@@ -373,7 +428,12 @@ export default function PartnerOrganizationPage() {
       };
 
       if (!hasOrg) {
-        await createOrganization(payload);
+        const created = await createOrganization(payload);
+        const createdId =
+          (created as any)?.organization?.id || (created as any)?.id;
+        if (createdId) {
+          setStoredOrganizationId(createdId);
+        }
         showAlert("success", "Institutional organization created.");
       } else {
         await updateOrganization(payload);
@@ -381,6 +441,7 @@ export default function PartnerOrganizationPage() {
       }
 
       await loadOrganization({ silent: true });
+      emitOrgContextChanged();
     } catch (err: any) {
       showAlert(
         "error",
@@ -532,15 +593,58 @@ export default function PartnerOrganizationPage() {
     );
   }
 
-  const verificationStyle = getVerificationBadgeStyle(
-    orgData?.organization?.verificationStatus || "UNVERIFIED",
-  );
+  if (!hasOrg && !canCreateOrganization) {
+    return (
+      <div
+        style={{
+          margin: 24,
+          padding: 24,
+          border: "1px solid rgba(220, 38, 38, 0.35)",
+          background: "rgba(220, 38, 38, 0.06)",
+          borderRadius: 12,
+          maxWidth: 640,
+        }}
+      >
+        <h3 style={{ margin: "0 0 8px", color: "#b91c1c" }}>
+          No Active Organization Access
+        </h3>
+        <p style={{ margin: "0 0 16px", fontSize: 14, lineHeight: 1.55 }}>
+          You do not have an active organization membership or registered
+          partner entity. If your membership was revoked or you left your
+          organization, please sign out or accept a new team invitation to
+          continue.
+        </p>
+        <button
+          type="button"
+          onClick={clearClientSessionAndRedirectToLogin}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            background: "#dc2626",
+            color: "#fff",
+            border: "none",
+            borderRadius: 8,
+            padding: "9px 16px",
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          <LogOut size={15} />
+          Sign Out
+        </button>
+      </div>
+    );
+  }
+
+  const verificationStatus =
+    orgData?.organization?.verificationStatus || "UNVERIFIED";
+  const verificationStyle = getVerificationBadgeStyle(verificationStatus);
 
   return (
     <div
       style={{ padding: 24, display: "flex", flexDirection: "column", gap: 24 }}
     >
-      {/* Workspace Header & Organization Context Controls */}
       <div
         style={{
           display: "flex",
@@ -625,7 +729,74 @@ export default function PartnerOrganizationPage() {
         </div>
       </div>
 
-      {/* Active Role & Governance Summary Banner */}
+      {!hasOrg && canCreateOrganization && (
+        <div
+          style={{
+            border: "1px solid rgba(5, 150, 105, 0.35)",
+            background: "rgba(5, 150, 105, 0.06)",
+            borderRadius: 12,
+            padding: 16,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <div style={{ fontWeight: 700, fontSize: 15, color: "#047857" }}>
+            Complete Organization Setup to Unlock Full Partner Workspace
+          </div>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 13,
+              opacity: 0.88,
+              lineHeight: 1.5,
+            }}
+          >
+            Register your institutional entity below to establish your{" "}
+            <strong>ORG_ADMIN</strong> workspace and collaborate with your team.
+            Partner approval and wallet whitelisting govern regulated on-chain
+            execution.
+          </p>
+        </div>
+      )}
+
+      {hasOrg && verificationStatus !== "VERIFIED" && (
+        <div
+          style={{
+            border: `1px solid ${verificationStyle.border}`,
+            background: verificationStyle.bg,
+            borderRadius: 12,
+            padding: 16,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <div
+            style={{
+              fontWeight: 700,
+              fontSize: 15,
+              color: verificationStyle.color,
+            }}
+          >
+            Entity Verification Status: {verificationStatus}
+          </div>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 13,
+              opacity: 0.9,
+              lineHeight: 1.5,
+            }}
+          >
+            {verificationStatus === "REJECTED" ||
+            verificationStatus === "SUSPENDED"
+              ? "Your linked entity verification is currently marked as restricted. Keep your legal name, commercial registration, tax identifier, and registered address up to date and coordinate with platform administration."
+              : "Your organization workspace is active for team collaboration. Once your partner profile is approved and wallet whitelisted by administration, this entity record automatically updates to VERIFIED."}
+          </p>
+        </div>
+      )}
+
       {hasOrg && orgData?.currentRole && (
         <div
           style={{
@@ -702,202 +873,219 @@ export default function PartnerOrganizationPage() {
         </div>
       )}
 
-      {/* Organization Profile / Onboarding Card */}
-      <section
-        style={{
-          border: "1px solid rgba(148, 163, 184, 0.25)",
-          borderRadius: 12,
-          padding: 20,
-        }}
-      >
-        <div
+      {(hasOrg || canCreateOrganization) && (
+        <section
           style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 16,
-            flexWrap: "wrap",
-            gap: 12,
+            border: "1px solid rgba(148, 163, 184, 0.25)",
+            borderRadius: 12,
+            padding: 20,
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Building2 size={18} color="#059669" />
-            <h3 style={{ margin: 0 }}>
-              {hasOrg
-                ? "Institutional Entity Profile"
-                : "Register Organization"}
-            </h3>
-          </div>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 16,
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Building2 size={18} color="#059669" />
+              <h3 style={{ margin: 0 }}>
+                {hasOrg
+                  ? "Institutional Entity Profile"
+                  : "Register Organization"}
+              </h3>
+            </div>
 
-          {hasOrg && !isOrgAdmin && (
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                fontSize: 12,
-                opacity: 0.75,
-              }}
-            >
-              <Lock size={13} />
-              Read-only profile (ORG_ADMIN required to edit)
-            </span>
-          )}
-        </div>
-
-        <form
-          onSubmit={(e) => void handleSaveOrg(e)}
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-            gap: 14,
-          }}
-        >
-          <div>
-            <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>
-              Legal Entity Name *
-            </label>
-            <input
-              type="text"
-              value={orgForm.legalName}
-              disabled={hasOrg && !isOrgAdmin}
-              onChange={(e) =>
-                setOrgForm((p) => ({ ...p, legalName: e.target.value }))
-              }
-              placeholder="e.g., ABC Properties LLC"
-              style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>
-              Trading Name
-            </label>
-            <input
-              type="text"
-              value={orgForm.tradingName}
-              disabled={hasOrg && !isOrgAdmin}
-              onChange={(e) =>
-                setOrgForm((p) => ({ ...p, tradingName: e.target.value }))
-              }
-              placeholder="Optional trading name"
-              style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>
-              Jurisdiction Code
-            </label>
-            <input
-              type="text"
-              value={orgForm.jurisdiction}
-              disabled={hasOrg && !isOrgAdmin}
-              onChange={(e) =>
-                setOrgForm((p) => ({ ...p, jurisdiction: e.target.value }))
-              }
-              placeholder="SA, AE, UK..."
-              style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>
-              Default Settlement Currency
-            </label>
-            <input
-              type="text"
-              value={orgForm.defaultCurrency}
-              disabled={hasOrg && !isOrgAdmin}
-              onChange={(e) =>
-                setOrgForm((p) => ({ ...p, defaultCurrency: e.target.value }))
-              }
-              placeholder="SAR, USD, AED..."
-              style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>
-              Commercial Registration / License No.
-            </label>
-            <input
-              type="text"
-              value={orgForm.registrationNumber}
-              disabled={hasOrg && !isOrgAdmin}
-              onChange={(e) =>
-                setOrgForm((p) => ({
-                  ...p,
-                  registrationNumber: e.target.value,
-                }))
-              }
-              placeholder="CR / entity registration number"
-              style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>
-              Tax / VAT Identifier
-            </label>
-            <input
-              type="text"
-              value={orgForm.taxIdentifier}
-              disabled={hasOrg && !isOrgAdmin}
-              onChange={(e) =>
-                setOrgForm((p) => ({ ...p, taxIdentifier: e.target.value }))
-              }
-              placeholder="Tax / VAT ID"
-              style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
-            />
-          </div>
-
-          <div style={{ gridColumn: "1 / -1" }}>
-            <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>
-              Registered Business Address
-            </label>
-            <input
-              type="text"
-              value={orgForm.registeredAddress}
-              disabled={hasOrg && !isOrgAdmin}
-              onChange={(e) =>
-                setOrgForm((p) => ({
-                  ...p,
-                  registeredAddress: e.target.value,
-                }))
-              }
-              placeholder="Official registered address"
-              style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
-            />
-          </div>
-
-          {(!hasOrg || isOrgAdmin) && (
-            <div style={{ gridColumn: "1 / -1", marginTop: 4 }}>
-              <button
-                type="submit"
-                disabled={savingOrg}
+            {hasOrg && !isOrgAdmin && (
+              <span
                 style={{
-                  background: "#059669",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: 8,
-                  padding: "10px 18px",
-                  fontWeight: 600,
-                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  fontSize: 12,
+                  opacity: 0.75,
                 }}
               >
-                {savingOrg
-                  ? "Saving..."
-                  : hasOrg
-                    ? "Save Organization Details"
-                    : "Create Organization"}
-              </button>
-            </div>
-          )}
-        </form>
-      </section>
+                <Lock size={13} />
+                Read-only profile (ORG_ADMIN required to edit)
+              </span>
+            )}
+          </div>
 
-      {/* Team Members & Invitations */}
+          <form
+            onSubmit={(e) => void handleSaveOrg(e)}
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+              gap: 14,
+            }}
+          >
+            <div>
+              <label
+                style={{ display: "block", fontSize: 13, marginBottom: 4 }}
+              >
+                Legal Entity Name *
+              </label>
+              <input
+                type="text"
+                value={orgForm.legalName}
+                disabled={hasOrg && !isOrgAdmin}
+                onChange={(e) =>
+                  setOrgForm((p) => ({ ...p, legalName: e.target.value }))
+                }
+                placeholder="e.g., ABC Properties LLC"
+                style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
+              />
+            </div>
+
+            <div>
+              <label
+                style={{ display: "block", fontSize: 13, marginBottom: 4 }}
+              >
+                Trading Name
+              </label>
+              <input
+                type="text"
+                value={orgForm.tradingName}
+                disabled={hasOrg && !isOrgAdmin}
+                onChange={(e) =>
+                  setOrgForm((p) => ({ ...p, tradingName: e.target.value }))
+                }
+                placeholder="Optional trading name"
+                style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
+              />
+            </div>
+
+            <div>
+              <label
+                style={{ display: "block", fontSize: 13, marginBottom: 4 }}
+              >
+                Jurisdiction Code
+              </label>
+              <input
+                type="text"
+                value={orgForm.jurisdiction}
+                disabled={hasOrg && !isOrgAdmin}
+                onChange={(e) =>
+                  setOrgForm((p) => ({ ...p, jurisdiction: e.target.value }))
+                }
+                placeholder="SA, AE, UK..."
+                style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
+              />
+            </div>
+
+            <div>
+              <label
+                style={{ display: "block", fontSize: 13, marginBottom: 4 }}
+              >
+                Default Settlement Currency
+              </label>
+              <input
+                type="text"
+                value={orgForm.defaultCurrency}
+                disabled={hasOrg && !isOrgAdmin}
+                onChange={(e) =>
+                  setOrgForm((p) => ({
+                    ...p,
+                    defaultCurrency: e.target.value,
+                  }))
+                }
+                placeholder="SAR, USD, AED..."
+                style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
+              />
+            </div>
+
+            <div>
+              <label
+                style={{ display: "block", fontSize: 13, marginBottom: 4 }}
+              >
+                Commercial Registration / License No.
+              </label>
+              <input
+                type="text"
+                value={orgForm.registrationNumber}
+                disabled={hasOrg && !isOrgAdmin}
+                onChange={(e) =>
+                  setOrgForm((p) => ({
+                    ...p,
+                    registrationNumber: e.target.value,
+                  }))
+                }
+                placeholder="CR / entity registration number"
+                style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
+              />
+            </div>
+
+            <div>
+              <label
+                style={{ display: "block", fontSize: 13, marginBottom: 4 }}
+              >
+                Tax / VAT Identifier
+              </label>
+              <input
+                type="text"
+                value={orgForm.taxIdentifier}
+                disabled={hasOrg && !isOrgAdmin}
+                onChange={(e) =>
+                  setOrgForm((p) => ({ ...p, taxIdentifier: e.target.value }))
+                }
+                placeholder="Tax / VAT ID"
+                style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
+              />
+            </div>
+
+            <div style={{ gridColumn: "1 / -1" }}>
+              <label
+                style={{ display: "block", fontSize: 13, marginBottom: 4 }}
+              >
+                Registered Business Address
+              </label>
+              <input
+                type="text"
+                value={orgForm.registeredAddress}
+                disabled={hasOrg && !isOrgAdmin}
+                onChange={(e) =>
+                  setOrgForm((p) => ({
+                    ...p,
+                    registeredAddress: e.target.value,
+                  }))
+                }
+                placeholder="Official registered address"
+                style={{ width: "100%", padding: "8px 10px", borderRadius: 8 }}
+              />
+            </div>
+
+            {(!hasOrg || isOrgAdmin) && (
+              <div style={{ gridColumn: "1 / -1", marginTop: 4 }}>
+                <button
+                  type="submit"
+                  disabled={savingOrg}
+                  style={{
+                    background: "#059669",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: 8,
+                    padding: "10px 18px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {savingOrg
+                    ? "Saving..."
+                    : hasOrg
+                      ? "Save Organization Details"
+                      : "Create Organization"}
+                </button>
+              </div>
+            )}
+          </form>
+        </section>
+      )}
+
       {hasOrg && (
         <section
           style={{
@@ -1173,7 +1361,6 @@ export default function PartnerOrganizationPage() {
         </section>
       )}
 
-      {/* Institutional Audit Log Trail */}
       {hasOrg && canViewAuditLogs && (
         <section
           style={{
@@ -1245,81 +1432,87 @@ export default function PartnerOrganizationPage() {
             </div>
           </div>
 
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr
-                  style={{
-                    textAlign: "left",
-                    borderBottom: "1px solid #e2e8f0",
-                  }}
-                >
-                  <th style={{ padding: "10px 8px" }}>When</th>
-                  <th style={{ padding: "10px 8px" }}>Action</th>
-                  <th style={{ padding: "10px 8px" }}>Entity</th>
-                  <th style={{ padding: "10px 8px" }}>Actor / Role</th>
-                  <th style={{ padding: "10px 8px" }}>Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredAuditLogs.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      style={{
-                        padding: "16px 8px",
-                        textAlign: "center",
-                        opacity: 0.7,
-                      }}
-                    >
-                      No matching audit events recorded yet.
-                    </td>
+          {auditForbidden ? (
+            <p style={{ margin: 0, fontSize: 13, opacity: 0.75 }}>
+              Audit log access is restricted for your current role.
+            </p>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr
+                    style={{
+                      textAlign: "left",
+                      borderBottom: "1px solid #e2e8f0",
+                    }}
+                  >
+                    <th style={{ padding: "10px 8px" }}>When</th>
+                    <th style={{ padding: "10px 8px" }}>Action</th>
+                    <th style={{ padding: "10px 8px" }}>Entity</th>
+                    <th style={{ padding: "10px 8px" }}>Actor / Role</th>
+                    <th style={{ padding: "10px 8px" }}>Details</th>
                   </tr>
-                ) : (
-                  filteredAuditLogs.map((log) => (
-                    <tr
-                      key={log.id}
-                      style={{ borderBottom: "1px solid #f1f5f9" }}
-                    >
-                      <td style={{ padding: "10px 8px", fontSize: 12 }}>
-                        {new Date(log.createdAt).toLocaleString()}
-                      </td>
+                </thead>
+                <tbody>
+                  {filteredAuditLogs.length === 0 ? (
+                    <tr>
                       <td
+                        colSpan={5}
                         style={{
-                          padding: "10px 8px",
-                          fontWeight: 600,
-                          fontSize: 13,
+                          padding: "16px 8px",
+                          textAlign: "center",
+                          opacity: 0.7,
                         }}
                       >
-                        {log.action}
-                      </td>
-                      <td style={{ padding: "10px 8px", fontSize: 13 }}>
-                        <div>{log.entityType}</div>
-                        {log.entityId && (
-                          <div style={{ fontSize: 11, opacity: 0.7 }}>
-                            {log.entityId}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ padding: "10px 8px", fontSize: 12 }}>
-                        <div>{log.actorOrgRole || "MEMBER"}</div>
-                        <div style={{ opacity: 0.7 }}>{log.actorUserId}</div>
-                      </td>
-                      <td style={{ padding: "10px 8px", fontSize: 12 }}>
-                        {log.metadata ? (
-                          <code style={{ wordBreak: "break-word" }}>
-                            {JSON.stringify(log.metadata)}
-                          </code>
-                        ) : (
-                          <span>—</span>
-                        )}
+                        No matching audit events recorded yet.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    filteredAuditLogs.map((log) => (
+                      <tr
+                        key={log.id}
+                        style={{ borderBottom: "1px solid #f1f5f9" }}
+                      >
+                        <td style={{ padding: "10px 8px", fontSize: 12 }}>
+                          {new Date(log.createdAt).toLocaleString()}
+                        </td>
+                        <td
+                          style={{
+                            padding: "10px 8px",
+                            fontWeight: 600,
+                            fontSize: 13,
+                          }}
+                        >
+                          {log.action}
+                        </td>
+                        <td style={{ padding: "10px 8px", fontSize: 13 }}>
+                          <div>{log.entityType}</div>
+                          {log.entityId && (
+                            <div style={{ fontSize: 11, opacity: 0.7 }}>
+                              {log.entityId}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: "10px 8px", fontSize: 12 }}>
+                          <div>{log.actorOrgRole || "MEMBER"}</div>
+                          <div style={{ opacity: 0.7 }}>{log.actorUserId}</div>
+                        </td>
+                        <td style={{ padding: "10px 8px", fontSize: 12 }}>
+                          {log.metadata ? (
+                            <code style={{ wordBreak: "break-word" }}>
+                              {JSON.stringify(log.metadata)}
+                            </code>
+                          ) : (
+                            <span>—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       )}
     </div>

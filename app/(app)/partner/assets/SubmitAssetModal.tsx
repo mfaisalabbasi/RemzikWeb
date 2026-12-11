@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { assetSchema } from "@/app/integrations/validation/asset-schema";
@@ -18,38 +18,76 @@ interface Props {
   onClose: () => void;
 }
 
-const getFriendlyErrorMessage = (rawMessage: string): string => {
-  const msg = rawMessage.toLowerCase();
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB per file
+
+const extractApiErrorMessage = (
+  err: unknown,
+): { status?: number; message: string } => {
+  const anyErr = err as any;
+  const status: number | undefined = anyErr?.response?.status ?? anyErr?.status;
+  const rawMessage =
+    anyErr?.response?.data?.message ?? anyErr?.data?.message ?? anyErr?.message;
+
+  if (Array.isArray(rawMessage)) {
+    return {
+      status,
+      message: rawMessage.filter(Boolean).join(" • ") || "Validation error.",
+    };
+  }
+  if (typeof rawMessage === "string" && rawMessage.trim()) {
+    return { status, message: rawMessage.trim() };
+  }
+  return {
+    status,
+    message:
+      "Asset submission failed. Please check your details and try again.",
+  };
+};
+
+const formatAlertError = (err: unknown): string => {
+  const { status, message } = extractApiErrorMessage(err);
+  const lower = message.toLowerCase();
+
   if (
-    msg.includes("unauthorized") ||
-    msg.includes("session") ||
-    msg.includes("401")
+    status === 401 ||
+    lower.includes("unauthorized") ||
+    lower.includes("session")
   ) {
-    return "Your session has expired. Please log in again to submit an asset.";
+    return "Your session has expired. Please sign in again before submitting an asset.";
   }
+
   if (
-    msg.includes("forbidden") ||
-    msg.includes("role") ||
-    msg.includes("partner") ||
-    msg.includes("403")
+    status === 403 ||
+    lower.includes("kyc") ||
+    lower.includes("partner") ||
+    lower.includes("verification") ||
+    lower.includes("organization") ||
+    lower.includes("role") ||
+    lower.includes("forbidden")
   ) {
-    return "You do not have the required partner permissions to submit assets.";
+    return message;
   }
+
+  if (status === 400) {
+    return message;
+  }
+
   if (
-    msg.includes("file") ||
-    msg.includes("upload") ||
-    msg.includes("document") ||
-    msg.includes("size")
+    lower.includes("file") ||
+    lower.includes("upload") ||
+    lower.includes("document") ||
+    lower.includes("size")
   ) {
-    return "There was an issue with one or more uploaded files. Please check the formats and sizes.";
+    return message.includes("5mb") || message.includes("file")
+      ? message
+      : "One or more uploaded files exceed the 5MB limit or have an unsupported format.";
   }
-  if (msg.includes("network") || msg.includes("failed to fetch")) {
-    return "Connection error. Please check your internet connection and try again.";
+
+  if (lower.includes("network") || lower.includes("failed to fetch")) {
+    return "Connection error. Please check your network connection and try again.";
   }
-  return (
-    rawMessage ||
-    "Asset submission failed. Please check your details and try again."
-  );
+
+  return message;
 };
 
 export default function SubmitAssetModal({
@@ -60,6 +98,25 @@ export default function SubmitAssetModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const alertRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (error || success) {
+      alertRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }
+  }, [error, success]);
 
   const {
     register,
@@ -68,6 +125,25 @@ export default function SubmitAssetModal({
   } = useForm<AssetFormData>({
     resolver: zodResolver(assetSchema),
   });
+
+  const validateFiles = (
+    fileList: FileList | null | undefined,
+    label: string,
+    required: boolean,
+  ): string | null => {
+    if (!fileList || fileList.length === 0) {
+      return required ? `Please upload at least one ${label}.` : null;
+    }
+    if (fileList.length > 10) {
+      return `Maximum 10 files allowed for ${label}.`;
+    }
+    for (const file of Array.from(fileList)) {
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        return `"${file.name}" exceeds the 5MB maximum file size limit.`;
+      }
+    }
+    return null;
+  };
 
   const appendFiles = (
     formData: FormData,
@@ -84,16 +160,26 @@ export default function SubmitAssetModal({
     setError("");
     setSuccess("");
 
-    if (!data.galleryImages || data.galleryImages.length === 0) {
-      setError("Please upload at least one property image.");
-      return;
-    }
-    if (!data.legalDocuments || data.legalDocuments.length === 0) {
-      setError("Please upload ownership / legal diligence documents.");
-      return;
-    }
-    if (!data.financialDocuments || data.financialDocuments.length === 0) {
-      setError("Please upload valuation / financial diligence documents.");
+    const validationError =
+      validateFiles(data.galleryImages, "property image", true) ||
+      validateFiles(
+        data.legalDocuments,
+        "ownership / legal diligence document",
+        true,
+      ) ||
+      validateFiles(
+        data.financialDocuments,
+        "valuation / financial diligence document",
+        true,
+      ) ||
+      validateFiles(
+        data.otherDocuments,
+        "additional diligence document",
+        false,
+      );
+
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
@@ -104,7 +190,7 @@ export default function SubmitAssetModal({
       formData.append("title", data.title.trim());
       formData.append("type", data.type);
       formData.append("description", data.description.trim());
-      formData.append("totalValue", String(data.totalValue));
+      formData.append("totalValue", String(Number(data.totalValue)));
 
       if (data.location?.trim()) {
         formData.append("location", data.location.trim());
@@ -114,14 +200,14 @@ export default function SubmitAssetModal({
         data.rentalIncome !== null &&
         String(data.rentalIncome).trim() !== ""
       ) {
-        formData.append("rentalIncome", String(data.rentalIncome));
+        formData.append("rentalIncome", String(Number(data.rentalIncome)));
       }
       if (
         data.assetSize !== undefined &&
         data.assetSize !== null &&
         String(data.assetSize).trim() !== ""
       ) {
-        formData.append("assetSize", String(data.assetSize));
+        formData.append("assetSize", String(Number(data.assetSize)));
       }
 
       appendFiles(formData, "galleryImages", data.galleryImages);
@@ -138,14 +224,12 @@ export default function SubmitAssetModal({
       setSuccess(
         "Real-estate asset submitted for due diligence. Once approved, you can structure investment products against it.",
       );
-      setTimeout(() => {
+      closeTimerRef.current = setTimeout(() => {
         onClose();
       }, 1200);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Asset Submission Error:", err);
-      const serverMsg =
-        err.response?.data?.message || err.message || "Submission error";
-      setError(getFriendlyErrorMessage(serverMsg));
+      setError(formatAlertError(err));
     } finally {
       setSubmitting(false);
     }
@@ -168,7 +252,7 @@ export default function SubmitAssetModal({
           </button>
         </div>
 
-        <div className={styles.stickyAlertContainer}>
+        <div ref={alertRef} className={styles.stickyAlertContainer}>
           {error && (
             <Alert type="error" message={error} onClose={() => setError("")} />
           )}
@@ -224,6 +308,7 @@ export default function SubmitAssetModal({
               Appraised / Total Asset Value ({currency})
               <input
                 type="number"
+                step="any"
                 {...register("totalValue")}
                 placeholder="5000000"
               />
@@ -251,6 +336,7 @@ export default function SubmitAssetModal({
               Annual Gross Income ({currency})
               <input
                 type="number"
+                step="any"
                 {...register("rentalIncome")}
                 placeholder="350000"
               />
@@ -265,6 +351,7 @@ export default function SubmitAssetModal({
               Gross Area (sqft)
               <input
                 type="number"
+                step="any"
                 {...register("assetSize")}
                 placeholder="12500"
               />

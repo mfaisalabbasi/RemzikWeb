@@ -17,7 +17,7 @@ interface Props {
   investors: number;
   nextPayout: string;
   releaseAt?: string;
-  canDistribute?: boolean;
+  canDistribute: boolean;
   onDistribute: (
     assetId: string,
     assetName: string,
@@ -56,7 +56,7 @@ export default function DistributionCard({
   investors,
   nextPayout,
   releaseAt,
-  canDistribute = true,
+  canDistribute,
   onDistribute,
 }: Props) {
   const [timeLeft, setTimeLeft] = useState("");

@@ -39,6 +39,18 @@ export interface OrganizationSummary {
   status: OrganizationMemberStatus;
 }
 
+export interface OrganizationContextResponse {
+  user: {
+    id: string;
+    email: string;
+    platformRole: string | null;
+  };
+  hasPartnerProfile: boolean;
+  canCreateOrganization: boolean;
+  activeOrganizationId: string | null;
+  organizations: OrganizationSummary[];
+}
+
 export interface MyOrganizationResponse {
   organization: OrganizationEntity;
   currentRole: OrganizationRole;
@@ -95,6 +107,7 @@ export interface AcceptInvitationResponse {
 export interface LeaveOrganizationResponse {
   leftOrganizationId: string;
   status: OrganizationMemberStatus | string;
+  accountDeactivated?: boolean;
   nextOrganizationId: string | null;
   nextRole: OrganizationRole | null;
 }
@@ -126,6 +139,13 @@ export function setStoredOrganizationId(organizationId: string | null): void {
   } else {
     window.localStorage.removeItem(ACTIVE_ORG_STORAGE_KEY);
   }
+}
+
+export async function getOrganizationContext(): Promise<OrganizationContextResponse> {
+  const res = await api.get("/partners/organization/context", {
+    headers: orgHeaders(),
+  });
+  return res.data as OrganizationContextResponse;
 }
 
 export async function getMyOrganization(): Promise<MyOrganizationResponse | null> {

@@ -24,6 +24,8 @@ interface ModalProps {
   ) => void;
 }
 
+const PENDING_STATUSES = new Set(["PENDING", "PROCESSING", "QUEUED"]);
+
 export default function InvestmentModal({
   assetId,
   productId,
@@ -41,22 +43,41 @@ export default function InvestmentModal({
     "OFF_CHAIN" | "ON_CHAIN"
   >("OFF_CHAIN");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Modal Signer Iframe State
   const [signUrl, setSignUrl] = useState<string | null>(null);
   const [activeInvestmentId, setActiveInvestmentId] = useState<string | null>(
     null,
   );
+  const activeInvestmentIdRef = useRef<string | null>(null);
   const txCompletedRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const { userWalletAddress } = useAppWallet();
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     setAmount(min);
     setErrorMsg(null);
+    setStatusNote(null);
     txCompletedRef.current = false;
+    activeInvestmentIdRef.current = null;
+    setActiveInvestmentId(null);
   }, [min, productId]);
+
+  const setTrackedInvestmentId = useCallback((id: string | null) => {
+    activeInvestmentIdRef.current = id;
+    if (mountedRef.current) {
+      setActiveInvestmentId(id);
+    }
+  }, []);
 
   const isTrancheReady =
     isTokenized && (!offeringStatus || offeringStatus === "ACTIVE");
@@ -81,7 +102,40 @@ export default function InvestmentModal({
     [],
   );
 
-  // Listen for message from /auth/sign iframe
+  const waitForOffChainSettlement = useCallback(
+    async (investmentId: string, initialStatus?: string) => {
+      let currentStatus = String(initialStatus || "").toUpperCase();
+      if (!PENDING_STATUSES.has(currentStatus)) {
+        return currentStatus;
+      }
+
+      const maxPolls = 6;
+      for (let attempt = 0; attempt < maxPolls; attempt++) {
+        if (!mountedRef.current) break;
+        setStatusNote(
+          `Settling off-chain allocation (${attempt + 1}/${maxPolls})...`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 750));
+
+        try {
+          const latest = await investApi.checkInvestmentStatus(investmentId);
+          currentStatus = String(
+            latest?.status || latest?.investment?.status || currentStatus,
+          ).toUpperCase();
+          if (!PENDING_STATUSES.has(currentStatus)) {
+            break;
+          }
+        } catch (err) {
+          console.warn("Status poll notice:", err);
+          break;
+        }
+      }
+
+      return currentStatus;
+    },
+    [],
+  );
+
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
       try {
@@ -97,7 +151,7 @@ export default function InvestmentModal({
         if (!data || typeof data !== "object") return;
 
         if (data.type === "TX_SUCCESS" && data.txHash) {
-          const invId = activeInvestmentId || data.investmentId;
+          const invId = activeInvestmentIdRef.current || data.investmentId;
           const txHash = data.txHash;
           txCompletedRef.current = true;
 
@@ -108,13 +162,16 @@ export default function InvestmentModal({
                 txHash,
               );
               if (verifyRes?.status === "FAILED") {
-                setSignUrl(null);
-                setIsProcessing(false);
-                setActiveInvestmentId(null);
-                setErrorMsg(
-                  verifyRes?.reason ||
-                    "On-chain transaction failed verification.",
-                );
+                if (mountedRef.current) {
+                  setSignUrl(null);
+                  setIsProcessing(false);
+                  setStatusNote(null);
+                  setErrorMsg(
+                    verifyRes?.reason ||
+                      "On-chain transaction failed verification.",
+                  );
+                }
+                setTrackedInvestmentId(null);
                 return;
               }
             } catch (err) {
@@ -122,20 +179,25 @@ export default function InvestmentModal({
             }
           }
 
-          setSignUrl(null);
-          setIsProcessing(false);
-          setActiveInvestmentId(null);
+          if (mountedRef.current) {
+            setSignUrl(null);
+            setIsProcessing(false);
+            setStatusNote(null);
+          }
+          setTrackedInvestmentId(null);
           onConfirm(amount, "ON_CHAIN", invId || undefined);
-
-          // 🚀 Redirect to Portfolio on On-Chain Success
           router.push("/investor/portfolio");
         } else if (data.type === "TX_FAILED") {
           const reason = data.error || "Transaction was rejected or failed.";
-          const invId = activeInvestmentId || data.investmentId || null;
-          setSignUrl(null);
-          setIsProcessing(false);
-          setActiveInvestmentId(null);
-          setErrorMsg(reason);
+          const invId =
+            activeInvestmentIdRef.current || data.investmentId || null;
+          if (mountedRef.current) {
+            setSignUrl(null);
+            setIsProcessing(false);
+            setStatusNote(null);
+            setErrorMsg(reason);
+          }
+          setTrackedInvestmentId(null);
           await releaseAbandonedIntent(invId, reason);
         }
       } catch {
@@ -145,13 +207,22 @@ export default function InvestmentModal({
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [activeInvestmentId, amount, onConfirm, releaseAbandonedIntent, router]);
+  }, [
+    amount,
+    onConfirm,
+    releaseAbandonedIntent,
+    router,
+    setTrackedInvestmentId,
+  ]);
 
   const handleCloseSigner = async () => {
-    const invId = activeInvestmentId;
-    setSignUrl(null);
-    setIsProcessing(false);
-    setActiveInvestmentId(null);
+    const invId = activeInvestmentIdRef.current;
+    if (mountedRef.current) {
+      setSignUrl(null);
+      setIsProcessing(false);
+      setStatusNote(null);
+    }
+    setTrackedInvestmentId(null);
     await releaseAbandonedIntent(
       invId,
       "Signing overlay closed before transaction completion.",
@@ -167,6 +238,7 @@ export default function InvestmentModal({
     }
 
     setErrorMsg(null);
+    setStatusNote(null);
     setIsProcessing(true);
     txCompletedRef.current = false;
 
@@ -180,7 +252,6 @@ export default function InvestmentModal({
           );
         }
 
-        // 1. Create Investment Intent on backend via investApi
         const intentData = await investApi.createInvestmentIntent(
           assetId,
           amount,
@@ -191,9 +262,8 @@ export default function InvestmentModal({
 
         const investmentId = intentData.investmentId || intentData.id;
         createdIntentId = investmentId;
-        setActiveInvestmentId(investmentId);
+        setTrackedInvestmentId(investmentId);
 
-        // 2. Fetch fresh Privy custom token from backend
         const tokenRes = await api.get("/auth/privy-token", {
           withCredentials: true,
         });
@@ -203,7 +273,6 @@ export default function InvestmentModal({
           throw new Error("Failed to authenticate secure signing session.");
         }
 
-        // 3. Construct payload matching mobile app
         const payloadData = {
           approvalPayload: intentData.approvalPayload || null,
           txPayload: intentData.txPayload,
@@ -226,11 +295,12 @@ export default function InvestmentModal({
           url += `&token=${encodeURIComponent(token)}`;
         }
 
-        // 4. Open embedded iframe
-        setSignUrl(url);
-        setIsProcessing(false);
+        if (mountedRef.current) {
+          setSignUrl(url);
+          setIsProcessing(false);
+          setStatusNote(null);
+        }
       } else {
-        // OFF_CHAIN Route via investApi with UUID idempotency key
         const transactionId =
           typeof crypto !== "undefined" &&
           typeof crypto.randomUUID === "function"
@@ -241,6 +311,7 @@ export default function InvestmentModal({
                 return v.toString(16);
               });
 
+        setStatusNote("Submitting off-chain investment...");
         const data = await investApi.submitOffChainInvestment(
           assetId,
           amount,
@@ -248,10 +319,16 @@ export default function InvestmentModal({
           productId,
         );
 
-        setIsProcessing(false);
-        onConfirm(amount, "OFF_CHAIN", data.id);
+        const investmentId = data?.id || data?.investmentId;
+        if (investmentId) {
+          await waitForOffChainSettlement(investmentId, data?.status);
+        }
 
-        // 🚀 Redirect to Portfolio on Off-Chain Success
+        if (mountedRef.current) {
+          setIsProcessing(false);
+          setStatusNote(null);
+        }
+        onConfirm(amount, "OFF_CHAIN", investmentId);
         router.push("/investor/portfolio");
       }
     } catch (err: any) {
@@ -262,11 +339,14 @@ export default function InvestmentModal({
 
       if (settlementMode === "ON_CHAIN" && createdIntentId) {
         await releaseAbandonedIntent(createdIntentId, message);
-        setActiveInvestmentId(null);
+        setTrackedInvestmentId(null);
       }
 
-      setIsProcessing(false);
-      setErrorMsg(message);
+      if (mountedRef.current) {
+        setIsProcessing(false);
+        setStatusNote(null);
+        setErrorMsg(message);
+      }
     }
   };
 
@@ -289,7 +369,6 @@ export default function InvestmentModal({
             </p>
           )}
 
-          {/* Settlement Route Selector */}
           <div style={{ marginBottom: "16px" }}>
             <label
               style={{
@@ -425,6 +504,18 @@ export default function InvestmentModal({
                 Exceeds available balance
               </p>
             )}
+            {statusNote && !errorMsg && (
+              <p
+                style={{
+                  color: "#047857",
+                  fontSize: "12px",
+                  marginTop: "4px",
+                  fontWeight: 600,
+                }}
+              >
+                {statusNote}
+              </p>
+            )}
             {errorMsg && (
               <p
                 style={{
@@ -460,7 +551,7 @@ export default function InvestmentModal({
             >
               {isProcessing && <Loader2 size={14} className="animate-spin" />}
               {isProcessing
-                ? "Preparing Intent..."
+                ? statusNote || "Preparing Intent..."
                 : settlementMode === "ON_CHAIN"
                   ? "Sign On-Chain Vault Tx"
                   : "Confirm & Invest"}
@@ -469,7 +560,6 @@ export default function InvestmentModal({
         </div>
       </div>
 
-      {/* Shared Institutional White/Emerald Secure Enclave Signer Overlay */}
       {signUrl && (
         <div
           style={{
@@ -501,7 +591,6 @@ export default function InvestmentModal({
               fontFamily: "Plus Jakarta Sans, sans-serif",
             }}
           >
-            {/* Modal Header Bar */}
             <div
               style={{
                 display: "flex",

@@ -79,7 +79,6 @@ export default function DistributionsPage() {
   >("OFF_CHAIN");
   const [isSavingPref, setIsSavingPref] = useState(false);
 
-  // Modal & Signer states
   const [selectedItem, setSelectedItem] = useState<DistributionItem | null>(
     null,
   );
@@ -88,6 +87,7 @@ export default function DistributionsPage() {
   const [isCheckingClaim, setIsCheckingClaim] = useState(false);
 
   const activeClaimBatchRef = useRef<string | null>(null);
+  const activeClaimItemIdRef = useRef<string | null>(null);
 
   const { userWalletAddress } = useAppWallet();
   const { showAlert } = useAlert();
@@ -159,10 +159,13 @@ export default function DistributionsPage() {
     fetchDistributions();
   }, [fetchDistributions]);
 
-  // 🚀 Dual-bridge postMessage listener for /auth/sign iframe
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
       try {
+        if (event.origin && event.origin !== window.location.origin) {
+          return;
+        }
+
         let data = event.data;
         if (typeof data === "string") {
           try {
@@ -181,14 +184,19 @@ export default function DistributionsPage() {
         ) {
           const batchIdToConfirm =
             data.batchId ||
+            data.payload?.batchId ||
             activeClaimBatchRef.current ||
             selectedItem?.batchId;
+          const txHash = data.txHash || data.payload?.txHash;
 
           if (batchIdToConfirm) {
             try {
               await api.post(
                 "/distributions/confirm-onchain-claim",
-                { batchId: batchIdToConfirm },
+                {
+                  batchId: batchIdToConfirm,
+                  ...(txHash ? { txHash } : {}),
+                },
                 { withCredentials: true },
               );
             } catch (confirmErr) {
@@ -197,6 +205,7 @@ export default function DistributionsPage() {
           }
 
           activeClaimBatchRef.current = null;
+          activeClaimItemIdRef.current = null;
           setSignUrl(null);
           setModalVisible(false);
           showAlert(
@@ -206,6 +215,7 @@ export default function DistributionsPage() {
           await fetchDistributions();
         } else if (data.type === "CLAIM_FAILED" || data.type === "TX_FAILED") {
           activeClaimBatchRef.current = null;
+          activeClaimItemIdRef.current = null;
           setSignUrl(null);
           showAlert(
             "error",
@@ -269,14 +279,18 @@ export default function DistributionsPage() {
       );
       setDistributionMode(newMode);
       showAlert("success", "Yield routing preference updated successfully.");
-    } catch (err) {
-      showAlert("error", "Failed to update routing preference.");
+    } catch (err: any) {
+      showAlert(
+        "error",
+        err?.response?.data?.message || "Failed to update routing preference.",
+      );
     } finally {
       setIsSavingPref(false);
     }
   };
 
   const handleOpenClaim = async (item: DistributionItem) => {
+    if (isCheckingClaim) return;
     if (!item.batchId) {
       showAlert("error", "Missing Batch ID for this distribution.");
       return;
@@ -380,6 +394,7 @@ export default function DistributionsPage() {
       }
 
       activeClaimBatchRef.current = item.batchId;
+      activeClaimItemIdRef.current = item.id;
       setModalVisible(false);
       setSignUrl(url);
     } catch (err: any) {
@@ -396,7 +411,6 @@ export default function DistributionsPage() {
 
   return (
     <div className={styles.pageContainer}>
-      {/* 🚀 Header */}
       <header className={styles.header}>
         <div className={styles.headerTitleArea}>
           <div className={styles.breadcrumb}>
@@ -410,7 +424,7 @@ export default function DistributionsPage() {
             Yield <span className={styles.goldText}>Distributions</span>
           </h1>
           <p>
-            Institutional-grade automated dividend engine & on-chain Merkle
+            Institutional-grade automated dividend engine &amp; on-chain Merkle
             proof claim engine.
           </p>
         </div>
@@ -421,7 +435,6 @@ export default function DistributionsPage() {
         </div>
       </header>
 
-      {/* 🚀 Financial Metrics Grid */}
       <section className={styles.metricsGrid}>
         <div className={styles.metricCard}>
           <div className={styles.metricHeader}>
@@ -492,7 +505,6 @@ export default function DistributionsPage() {
         </div>
       </section>
 
-      {/* 🚀 Search & Filter Toolbar */}
       <section className={styles.toolbar}>
         <div className={styles.searchBox}>
           <Search size={16} className={styles.searchIcon} />
@@ -538,7 +550,6 @@ export default function DistributionsPage() {
         </div>
       </section>
 
-      {/* 🚀 Distribution Cards Grid */}
       <section className={styles.feedSection}>
         {loading ? (
           <div className={styles.loadingFeed}>
@@ -661,7 +672,6 @@ export default function DistributionsPage() {
         )}
       </section>
 
-      {/* 🚀 Institutional Receipt & Merkle Verification Modal */}
       {modalVisible && selectedItem && (
         <div className={styles.modalOverlay}>
           <div className={styles.modalPanel}>
@@ -757,7 +767,6 @@ export default function DistributionsPage() {
         </div>
       )}
 
-      {/* 🚀 Embedded Enclave Iframe Overlay */}
       {signUrl && (
         <div className={styles.enclaveOverlay}>
           <div className={styles.enclavePanel}>
@@ -769,6 +778,7 @@ export default function DistributionsPage() {
               <button
                 onClick={() => {
                   activeClaimBatchRef.current = null;
+                  activeClaimItemIdRef.current = null;
                   setSignUrl(null);
                 }}
                 className={styles.enclaveCloseBtn}

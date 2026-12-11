@@ -147,7 +147,7 @@ export default function SecondaryMarketPage() {
     null,
   );
 
-  // 🚀 Shared Secure Enclave Iframe Signer States
+  // Shared Secure Enclave Iframe Signer States
   const [signUrl, setSignUrl] = useState<string | null>(null);
   const [activeTradeId, setActiveTradeId] = useState<string | null>(null);
   const [activeListingId, setActiveListingId] = useState<string | null>(null);
@@ -156,7 +156,7 @@ export default function SecondaryMarketPage() {
   const { showAlert } = useAlert();
   const { wallets } = useWallets();
 
-  // 🚀 Rollback helper to prevent ghost/stuck PENDING listings on failure/cancellation
+  // Rollback helper to prevent ghost/stuck PENDING listings on failure/cancellation
   const rollbackTradeIntent = useCallback(async (tradeId: string) => {
     if (!tradeId) return;
     try {
@@ -169,7 +169,7 @@ export default function SecondaryMarketPage() {
         },
       );
     } catch (err) {
-      console.warn("⚠️ Failed to rollback pending trade intent:", err);
+      console.warn("Failed to rollback pending trade intent:", err);
     }
   }, []);
 
@@ -260,9 +260,17 @@ export default function SecondaryMarketPage() {
     fetchMarketData();
   }, [fetchMarketData]);
 
-  // 🚀 Listen for postMessage from /auth/sign iframe
+  // Listen for postMessage from /auth/sign iframe (origin-checked)
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
+      if (
+        typeof window !== "undefined" &&
+        event.origin &&
+        event.origin !== window.location.origin
+      ) {
+        return;
+      }
+
       try {
         let data = event.data;
         if (typeof data === "string") {
@@ -286,7 +294,7 @@ export default function SecondaryMarketPage() {
                 { method: "DELETE", credentials: "include" },
               );
             } catch (err) {
-              console.warn("⚠️ Listing delete sync notice:", err);
+              console.warn("Listing delete sync notice:", err);
             }
             showAlert("success", "Listing successfully retracted.");
           } else if (activeTradeId) {
@@ -301,7 +309,7 @@ export default function SecondaryMarketPage() {
                 },
               );
             } catch (err) {
-              console.warn("⚠️ Trade verification notice:", err);
+              console.warn("Trade verification notice:", err);
             }
             setSuccessMessage("On-chain atomic trade settled successfully!");
           }
@@ -313,7 +321,6 @@ export default function SecondaryMarketPage() {
           setLoadingIds({});
           await fetchMarketData();
         } else if (data.type === "TX_FAILED" || data.type === "TRADE_FAILED") {
-          // 🚀 Automatically rollback intent status back to ACTIVE on failure
           if (activeTradeId) {
             await rollbackTradeIntent(activeTradeId);
           }
@@ -329,7 +336,7 @@ export default function SecondaryMarketPage() {
           );
           await fetchMarketData();
         }
-      } catch (err) {
+      } catch {
         // Ignore non-JSON messages
       }
     };
@@ -436,6 +443,7 @@ export default function SecondaryMarketPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             listingId,
+            ...(order.productId ? { productId: order.productId } : {}),
             settlementMode: "ON_CHAIN",
           }),
           credentials: "include",
@@ -449,6 +457,7 @@ export default function SecondaryMarketPage() {
 
       const intentData = await intentRes.json();
       const tradeId = intentData.tradeId;
+      const resolvedProductId = intentData.productId || order.productId || null;
       setActiveTradeId(tradeId);
 
       const tokenRes = await fetch(
@@ -501,14 +510,18 @@ export default function SecondaryMarketPage() {
         expectedStablecoinAddress: stablecoinAddress,
         expectedStablecoinAmount: totalPriceWei,
         expectedVaultAddress: marketplaceAddress,
+        ...(resolvedProductId ? { productId: resolvedProductId } : {}),
       };
 
       const encodedPayload = encodeURIComponent(JSON.stringify(payload));
       const expectedWallet = currentUserWallet || "";
+      const productParam = resolvedProductId
+        ? `&productId=${encodeURIComponent(String(resolvedProductId))}`
+        : "";
 
       let url = `/auth/sign?payload=${encodedPayload}&tradeId=${encodeURIComponent(
         tradeId,
-      )}&autoAuth=true`;
+      )}${productParam}&autoAuth=true`;
 
       if (expectedWallet) {
         url += `&walletAddress=${encodeURIComponent(expectedWallet)}`;
@@ -527,6 +540,7 @@ export default function SecondaryMarketPage() {
   const confirmOffChainExecution = async () => {
     if (!orderToExecute) return;
     const listingId = orderToExecute.id;
+    const productId = orderToExecute.productId;
     setOrderToExecute(null);
 
     setLoadingIds((prev) => ({ ...prev, [listingId]: true }));
@@ -536,14 +550,16 @@ export default function SecondaryMarketPage() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ settlementMode: "OFF_CHAIN" }),
+          body: JSON.stringify({
+            settlementMode: "OFF_CHAIN",
+            ...(productId ? { productId } : {}),
+          }),
           credentials: "include",
         },
       );
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
-        // 🛡️ Extracts the exact error message thrown by NestJS (e.g., price band failure)
         throw new Error(errorData.message || "Trade intent failed");
       }
 
@@ -580,6 +596,7 @@ export default function SecondaryMarketPage() {
           data: txData,
           chainId: targetChainId,
         },
+        ...(order.productId ? { productId: order.productId } : {}),
       };
 
       const tokenRes = await fetch(
@@ -590,9 +607,13 @@ export default function SecondaryMarketPage() {
       const token = tokenData?.privyCustomToken || tokenData?.token;
 
       const encodedPayload = encodeURIComponent(JSON.stringify(payload));
+      const productParam = order.productId
+        ? `&productId=${encodeURIComponent(String(order.productId))}`
+        : "";
+
       let url = `/auth/sign?payload=${encodedPayload}&listingId=${encodeURIComponent(
         listingId,
-      )}&cancel=true&autoAuth=true`;
+      )}${productParam}&cancel=true&autoAuth=true`;
 
       if (currentUserWallet) {
         url += `&walletAddress=${encodeURIComponent(currentUserWallet)}`;
@@ -787,7 +808,7 @@ export default function SecondaryMarketPage() {
                   alignItems: "center",
                 }}
               >
-                <span>⚡ On-Chain Atomic Settlement</span>
+                <span>On-Chain Atomic Settlement</span>
                 <span
                   style={{
                     fontSize: "0.65rem",
@@ -810,7 +831,7 @@ export default function SecondaryMarketPage() {
                   alignItems: "center",
                 }}
               >
-                <span>🛡️ Off-Chain Escrow Vault</span>
+                <span>Off-Chain Escrow Vault</span>
                 <span
                   style={{
                     fontSize: "0.65rem",
@@ -908,7 +929,6 @@ export default function SecondaryMarketPage() {
               </div>
               <button
                 onClick={async () => {
-                  // 🚀 Rollback trade intent if user closes modal prematurely
                   if (activeTradeId) {
                     await rollbackTradeIntent(activeTradeId);
                   }

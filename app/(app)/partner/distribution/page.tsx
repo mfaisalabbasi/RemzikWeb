@@ -93,9 +93,10 @@ export default function PartnerDistributionPage() {
 
   const { showAlert } = useAlert();
 
-  const canDistribute = orgRole
-    ? DISTRIBUTION_WRITER_ROLES.includes(orgRole)
-    : true;
+  // Foundation 3: Fail closed until an authorized role (ORG_ADMIN or FINANCE) is confirmed
+  const canDistribute = Boolean(
+    orgRole && DISTRIBUTION_WRITER_ROLES.includes(orgRole),
+  );
 
   const fetchData = async () => {
     try {
@@ -103,6 +104,7 @@ export default function PartnerDistributionPage() {
       setDistributions(flattenDistributionItems(res || []));
     } catch (err) {
       console.error(err);
+      showAlert("error", "Unable to load partner distributions.");
     }
   };
 
@@ -118,7 +120,11 @@ export default function PartnerDistributionPage() {
           setOrgRole(orgRes.currentRole);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) {
+          setOrgRole(null);
+        }
+      });
     return () => {
       active = false;
     };
@@ -158,7 +164,7 @@ export default function PartnerDistributionPage() {
   }, [distributions]);
 
   const handleProcessDistribution = async () => {
-    if (!selectedAsset) return;
+    if (isLoading || !selectedAsset) return;
 
     if (!canDistribute) {
       showAlert(
@@ -223,7 +229,7 @@ export default function PartnerDistributionPage() {
         expenses: "",
         period: getDefaultPeriodLabel(),
       });
-      fetchData();
+      await fetchData();
     } catch (err: any) {
       console.error("🔥 Distribution Pipeline Crash Error Context:", err);
 
@@ -299,6 +305,7 @@ export default function PartnerDistributionPage() {
               <DistributionCard
                 key={`${d.id}-${d.productId || "base"}-${idx}`}
                 {...d}
+                canDistribute={canDistribute}
                 onDistribute={
                   canDistribute
                     ? (

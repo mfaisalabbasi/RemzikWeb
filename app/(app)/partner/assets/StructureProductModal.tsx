@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./styles/SubmitAssetModal.module.css";
 import Alert from "@/app/integrations/Alert/Alert";
 import { X } from "lucide-react";
@@ -73,6 +73,29 @@ function getGatePillStyle(status: ReviewGateStatus): React.CSSProperties {
   };
 }
 
+function formatProductError(err: unknown): string {
+  const anyErr = err as any;
+  const status: number | undefined = anyErr?.response?.status ?? anyErr?.status;
+  const rawMessage =
+    anyErr?.response?.data?.message ?? anyErr?.data?.message ?? anyErr?.message;
+
+  const message = Array.isArray(rawMessage)
+    ? rawMessage.filter(Boolean).join(" • ")
+    : typeof rawMessage === "string" && rawMessage.trim()
+      ? rawMessage.trim()
+      : "Failed to save investment product structure.";
+
+  const lower = message.toLowerCase();
+
+  if (status === 401 || lower.includes("unauthorized")) {
+    return "Your session has expired. Please sign in again before structuring a product.";
+  }
+  if (status === 403) {
+    return message;
+  }
+  return message;
+}
+
 export default function StructureProductModal({
   asset,
   currency = "SAR",
@@ -122,6 +145,25 @@ export default function StructureProductModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const alertRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (error || success) {
+      alertRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }
+  }, [error, success]);
 
   const canPublishOffering =
     legalReviewStatus === "APPROVED" && shariahReviewStatus === "APPROVED";
@@ -216,15 +258,11 @@ export default function StructureProductModal({
           ? "Investment product saved with Legal & Islamic Finance approvals."
           : "Investment product saved in Pending Approval until Legal and Islamic Finance reviews are approved.",
       );
-      setTimeout(() => {
+      closeTimerRef.current = setTimeout(() => {
         onClose();
       }, 900);
     } catch (err: unknown) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Failed to save investment product structure.";
-      setError(message);
+      setError(formatProductError(err));
     } finally {
       setSubmitting(false);
     }
@@ -271,7 +309,7 @@ export default function StructureProductModal({
           </button>
         </div>
 
-        <div className={styles.stickyAlertContainer}>
+        <div ref={alertRef} className={styles.stickyAlertContainer}>
           {error && (
             <Alert type="error" message={error} onClose={() => setError("")} />
           )}
@@ -414,7 +452,6 @@ export default function StructureProductModal({
             </label>
           </div>
 
-          {/* Dual-Gate Compliance Panel */}
           <div
             style={{
               padding: "12px 14px",
@@ -505,7 +542,6 @@ export default function StructureProductModal({
             />
           </label>
 
-          {/* Tranche Economics Preview */}
           <div
             style={{
               display: "grid",

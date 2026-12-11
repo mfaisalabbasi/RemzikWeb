@@ -120,7 +120,11 @@ export default function PartnerSidebar({
 
   const visibleItems = orgRole
     ? navItems.filter((item) => item.orgRoles.includes(orgRole))
-    : navItems;
+    : navItems.filter(
+        (item) =>
+          item.href === "/partner/organization" ||
+          item.href === "/partner/profile",
+      );
 
   const selectableOrgs: NormalizedOrgOption[] = organizations
     .filter(
@@ -135,7 +139,6 @@ export default function PartnerSidebar({
     }))
     .filter((o) => Boolean(o.organizationId));
 
-  // Ensure the currently active org is always represented in the list even if organizations[] omitted it
   if (
     organizationId &&
     !selectableOrgs.some((o) => o.organizationId === organizationId)

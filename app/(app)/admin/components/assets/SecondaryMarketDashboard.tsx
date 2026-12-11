@@ -1,7 +1,19 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import styles from "./assets.module.css";
-import { Tag, ArrowLeftRight, History, ShoppingCart } from "lucide-react";
+import { Tag, History } from "lucide-react";
+
+function normalizeArray(payload: any, keys: string[] = []): any[] {
+  if (Array.isArray(payload)) return payload;
+  if (payload && typeof payload === "object") {
+    for (const key of keys) {
+      if (Array.isArray(payload[key])) {
+        return payload[key];
+      }
+    }
+  }
+  return [];
+}
 
 export const SecondaryMarketDashboard = ({ assetId }: { assetId: string }) => {
   const [listings, setListings] = useState<any[]>([]);
@@ -9,9 +21,11 @@ export const SecondaryMarketDashboard = ({ assetId }: { assetId: string }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchMarketData = async () => {
+      setLoading(true);
       try {
-        // Fetch from both sub-modules
         const [listRes, tradeRes] = await Promise.all([
           fetch(
             `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/listings/asset/${assetId}`,
@@ -22,20 +36,53 @@ export const SecondaryMarketDashboard = ({ assetId }: { assetId: string }) => {
           }),
         ]);
 
-        const listData = await listRes.json();
-        const tradeData = await tradeRes.json();
+        const listData = listRes.ok ? await listRes.json() : [];
+        const tradeData = tradeRes.ok ? await tradeRes.json() : [];
 
-        setListings(listData);
-        // Filter trades specifically for this asset on the frontend since the endpoint is global
-        setTrades(tradeData.filter((t: any) => t.asset?.id === assetId));
+        if (!active) return;
+
+        const safeListings = normalizeArray(listData, [
+          "listings",
+          "data",
+          "items",
+        ]);
+        const safeTrades = normalizeArray(tradeData, [
+          "trades",
+          "data",
+          "items",
+        ]);
+
+        setListings(safeListings);
+        setTrades(
+          safeTrades.filter(
+            (t: any) =>
+              String(t?.asset?.id ?? t?.assetId ?? "") === String(assetId),
+          ),
+        );
       } catch (err) {
         console.error("Secondary Market Sync Error:", err);
+        if (active) {
+          setListings([]);
+          setTrades([]);
+        }
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     };
 
-    if (assetId) fetchMarketData();
+    if (assetId) {
+      fetchMarketData();
+    } else {
+      setListings([]);
+      setTrades([]);
+      setLoading(false);
+    }
+
+    return () => {
+      active = false;
+    };
   }, [assetId]);
 
   return (
@@ -47,7 +94,9 @@ export const SecondaryMarketDashboard = ({ assetId }: { assetId: string }) => {
             <Tag size={18} color="#8b5cf6" />
             <h3 className={styles.cardTitle}>Active Listings</h3>
           </div>
-          <span className={styles.countBadge}>{listings.length} Open</span>
+          <span className={styles.countBadge}>
+            {loading ? "..." : `${listings.length} Open`}
+          </span>
         </div>
 
         <div className={styles.tableContainer}>
@@ -60,17 +109,27 @@ export const SecondaryMarketDashboard = ({ assetId }: { assetId: string }) => {
               </tr>
             </thead>
             <tbody>
-              {listings.length > 0 ? (
-                listings.map((list) => (
-                  <tr key={list.id}>
+              {loading ? (
+                <tr>
+                  <td colSpan={3} className={styles.emptyRow}>
+                    Loading listings...
+                  </td>
+                </tr>
+              ) : listings.length > 0 ? (
+                listings.map((list, idx) => (
+                  <tr key={list.id ?? idx}>
                     <td className={styles.idCell}>
-                      ID: {list.sellerId.slice(0, 5)}
+                      ID:{" "}
+                      {String(list.sellerId || list.seller?.id || "N/A").slice(
+                        0,
+                        5,
+                      )}
                     </td>
                     <td className={styles.boldCell}>
-                      {Number(list.unitsForSale).toLocaleString()}
+                      {Number(list.unitsForSale || 0).toLocaleString()}
                     </td>
                     <td className={styles.priceCell}>
-                      {Number(list.pricePerUnit).toLocaleString()} SAR
+                      {Number(list.pricePerUnit || 0).toLocaleString()} SAR
                     </td>
                   </tr>
                 ))
@@ -105,17 +164,25 @@ export const SecondaryMarketDashboard = ({ assetId }: { assetId: string }) => {
               </tr>
             </thead>
             <tbody>
-              {trades.length > 0 ? (
-                trades.map((trade) => (
-                  <tr key={trade.id}>
-                    <td>{trade.units}</td>
+              {loading ? (
+                <tr>
+                  <td colSpan={3} className={styles.emptyRow}>
+                    Loading trades...
+                  </td>
+                </tr>
+              ) : trades.length > 0 ? (
+                trades.map((trade, idx) => (
+                  <tr key={trade.id ?? idx}>
+                    <td>{Number(trade.units || 0).toLocaleString()}</td>
                     <td className={styles.boldCell}>
-                      {Number(trade.totalPrice).toLocaleString()} SAR
+                      {Number(trade.totalPrice || 0).toLocaleString()} SAR
                     </td>
                     <td className={styles.timeCell}>
-                      {new Date(
-                        trade.executedAt || trade.createdAt,
-                      ).toLocaleDateString()}
+                      {trade.executedAt || trade.createdAt
+                        ? new Date(
+                            trade.executedAt || trade.createdAt,
+                          ).toLocaleDateString()
+                        : "—"}
                     </td>
                   </tr>
                 ))

@@ -28,11 +28,14 @@ function normalizeTrancheName(
 export const DistributionApprovalQueue = () => {
   const [batches, setBatches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [processingBatchId, setProcessingBatchId] = useState<string | null>(
+    null,
+  );
 
   const loadBatches = async () => {
     try {
       const data = await getPendingBatches();
-      setBatches(data || []);
+      setBatches(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Failed to load distribution batches:", err);
     } finally {
@@ -45,18 +48,23 @@ export const DistributionApprovalQueue = () => {
   }, []);
 
   const handleApprove = async (batchId: string) => {
+    if (processingBatchId) return;
     if (
       !confirm(
         "Confirm and execute payout (Off-Chain & On-Chain Merkle root anchoring)?",
       )
     )
       return;
+
+    setProcessingBatchId(batchId);
     try {
       await approveDistribution(batchId);
-      loadBatches();
+      await loadBatches();
     } catch (error) {
       console.error("Approval failed:", error);
       alert("Failed to process distribution batch.");
+    } finally {
+      setProcessingBatchId(null);
     }
   };
 
@@ -97,6 +105,7 @@ export const DistributionApprovalQueue = () => {
               assetTitle,
               batch.trancheName || batch.productName,
             );
+            const isApproving = processingBatchId === batch.batchId;
 
             return (
               <div
@@ -163,9 +172,10 @@ export const DistributionApprovalQueue = () => {
                 </div>
                 <button
                   className={styles.btnAction}
+                  disabled={Boolean(processingBatchId)}
                   onClick={() => handleApprove(batch.batchId)}
                 >
-                  Release
+                  {isApproving ? "Releasing..." : "Release"}
                 </button>
               </div>
             );

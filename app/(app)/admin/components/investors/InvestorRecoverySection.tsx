@@ -25,6 +25,7 @@ export function InvestorRecoverySection({
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [selectedRequest, setSelectedRequest] =
     useState<RecoveryRequest | null>(null);
+
   const handleExecuteRecovery = async (requestId: string) => {
     try {
       setProcessingId(requestId);
@@ -34,13 +35,13 @@ export function InvestorRecoverySection({
           method: "PATCH",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            tokenAddress: "0x0000000000000000000000000000000000000000", // Valid hex zero-address bypasses ENS lookup
-            amount: "0",
-          }),
+          body: JSON.stringify({}),
         },
       );
-      if (!res.ok) throw new Error("Execution failed");
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.message || "Execution failed");
+      }
       onRefresh();
     } catch (err: any) {
       alert(err.message || "Failed to process blockchain recovery");
@@ -48,6 +49,7 @@ export function InvestorRecoverySection({
       setProcessingId(null);
     }
   };
+
   return (
     <div
       style={{
@@ -172,7 +174,6 @@ export function InvestorRecoverySection({
                 </div>
               </div>
 
-              {/* Inline Full Details View for Admin Review */}
               <div
                 style={{
                   background: "#0f172a",
@@ -219,49 +220,120 @@ export function InvestorRecoverySection({
                     </code>
                   </div>
                 )}
-                {req.documentUrls && req.documentUrls.length > 0 && (
-                  <div style={{ gridColumn: "span 2", marginTop: "0.5rem" }}>
-                    <span
-                      style={{
-                        color: "#64748b",
-                        display: "block",
-                        marginBottom: "0.4rem",
-                      }}
-                    >
-                      Submitted Compliance Files:
-                    </span>
-                    <div
-                      style={{
-                        display: "flex",
-                        gap: "0.5rem",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      {req.documentUrls.map((url, idx) => (
-                        <a
-                          key={idx}
-                          href={url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{
-                            background: "#1e293b",
-                            color: "#38bdf8",
-                            padding: "0.3rem 0.6rem",
-                            borderRadius: "4px",
-                            fontSize: "0.75rem",
-                            textDecoration: "none",
-                            border: "1px solid #334155",
-                          }}
-                        >
-                          View File #{idx + 1} ↗
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {selectedRequest && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(2, 6, 23, 0.75)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "1rem",
+            zIndex: 50,
+          }}
+        >
+          <div
+            style={{
+              background: "#0f172a",
+              border: "1px solid #334155",
+              borderRadius: "10px",
+              padding: "1.5rem",
+              maxWidth: "560px",
+              width: "100%",
+              color: "#f8fafc",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "1rem",
+              }}
+            >
+              <h4 style={{ margin: 0, fontSize: "1rem" }}>
+                Recovery Inspection —{" "}
+                {selectedRequest.referenceNumber ||
+                  `#REC-${selectedRequest.id.slice(0, 8)}`}
+              </h4>
+              <button
+                style={{
+                  background: "#334155",
+                  color: "#fff",
+                  border: "none",
+                  borderRadius: "6px",
+                  padding: "0.35rem 0.7rem",
+                  cursor: "pointer",
+                }}
+                onClick={() => setSelectedRequest(null)}
+              >
+                Close
+              </button>
+            </div>
+
+            <p style={{ fontSize: "0.85rem", color: "#cbd5e1" }}>
+              <strong>Status:</strong> {selectedRequest.status}
+              <br />
+              <strong>Old Wallet:</strong>{" "}
+              <code>{selectedRequest.oldWallet}</code>
+              <br />
+              <strong>New Wallet:</strong>{" "}
+              <code>
+                {selectedRequest.newWallet || "Provisioned on approval"}
+              </code>
+              <br />
+              <strong>Reason:</strong> {selectedRequest.reason || "N/A"}
+            </p>
+
+            <div style={{ marginTop: "1rem" }}>
+              <strong
+                style={{
+                  fontSize: "0.85rem",
+                  display: "block",
+                  marginBottom: "0.5rem",
+                }}
+              >
+                Submitted Compliance Files:
+              </strong>
+              {selectedRequest.documentUrls &&
+              selectedRequest.documentUrls.length > 0 ? (
+                <div
+                  style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}
+                >
+                  {selectedRequest.documentUrls.map((url, idx) => (
+                    <a
+                      key={idx}
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        background: "#1e293b",
+                        color: "#38bdf8",
+                        padding: "0.4rem 0.75rem",
+                        borderRadius: "6px",
+                        fontSize: "0.8rem",
+                        textDecoration: "none",
+                        border: "1px solid #334155",
+                      }}
+                    >
+                      View File #{idx + 1} ↗
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <p style={{ fontSize: "0.8rem", color: "#94a3b8" }}>
+                  No uploaded compliance files attached.
+                </p>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

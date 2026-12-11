@@ -14,6 +14,7 @@ export interface UpdateProductReviewPayload {
   legalReviewStatus?: ReviewGateStatus;
   shariahReviewStatus?: ReviewGateStatus;
   offeringStatus?: InvestmentProductDraft["offeringStatus"];
+  rejectionReason?: string | null;
 }
 
 export interface TokenizeProductPayload {
@@ -41,21 +42,12 @@ function partnerRequestConfig(extraHeaders?: Record<string, string>) {
  * Submits a new physical asset along with its verification and supporting documents via multipart/form-data.
  */
 export const submitAsset = async (formData: FormData) => {
-  const res = await api.post(
-    "/assets",
-    formData,
-    partnerRequestConfig({
-      "Content-Type": "multipart/form-data",
-    }),
-  );
+  const res = await api.post("/assets", formData, partnerRequestConfig());
   return res.data;
 };
 
 // --- INVESTMENT PRODUCT (TRANCHE) STRUCTURING, REVIEWS & TOKENIZATION ---
 
-/**
- * Structures a new investment product / tranche on an APPROVED physical asset.
- */
 export const createInvestmentProduct = async (
   assetId: string,
   payload: CreateInvestmentProductPayload,
@@ -68,17 +60,11 @@ export const createInvestmentProduct = async (
   return res.data;
 };
 
-/**
- * Fetches all investment products structured by the current partner.
- */
 export const getPartnerInvestmentProducts = async () => {
   const res = await api.get("/products/partner", partnerRequestConfig());
   return res.data;
 };
 
-/**
- * Fetches all investment products / tranches linked to a specific asset.
- */
 export const getProductsByAssetId = async (assetId: string) => {
   const res = await api.get(
     `/assets/${assetId}/products`,
@@ -87,9 +73,6 @@ export const getProductsByAssetId = async (assetId: string) => {
   return res.data;
 };
 
-/**
- * Updates Legal & Islamic Finance review gate statuses (Admin).
- */
 export const updateInvestmentProductReviews = async (
   productId: string,
   payload: UpdateProductReviewPayload,
@@ -102,9 +85,6 @@ export const updateInvestmentProductReviews = async (
   return res.data;
 };
 
-/**
- * Triggers smart contract pod deployment for an approved investment product (Admin).
- */
 export const tokenizeInvestmentProduct = async (
   productId: string,
   payload: TokenizeProductPayload,
@@ -119,10 +99,6 @@ export const tokenizeInvestmentProduct = async (
 
 // --- INCOME & DISTRIBUTION ACTIONS ---
 
-/**
- * Sends the Revenue Report (Gross, Expenses, Period, and optional productId) to the backend.
- * Creates the AssetIncome record.
- */
 export const submitAssetIncome = async (data: {
   assetId: string;
   productId?: string;
@@ -138,9 +114,6 @@ export const submitAssetIncome = async (data: {
   return res.data;
 };
 
-/**
- * Triggers the distribution batch based on a specific Income Report ID (and optional productId).
- */
 export const triggerDistributionFromIncome = async (
   incomeId: string,
   productId?: string,
@@ -156,9 +129,6 @@ export const triggerDistributionFromIncome = async (
   return res.data;
 };
 
-/**
- * Legacy/Alternative trigger (if still needed)
- */
 export const triggerYieldDistribution = async (
   assetId: string,
   amount: number,
@@ -266,21 +236,17 @@ export const getPartnerDocuments = async () => {
   return res.data;
 };
 
-export const getPartnerDistribution = async () => {
+export const getPartnerDistribution = async (params?: PartnerScopeParams) => {
+  const query = params?.productId
+    ? `?productId=${encodeURIComponent(String(params.productId))}`
+    : "";
   const res = await api.get(
-    "/assets/partner/distributions",
+    `/assets/partner/distributions${query}`,
     partnerRequestConfig(),
   );
   return res.data;
 };
 
-/**
- * Plural version kept for backward compatibility if needed elsewhere
- */
-export const getPartnerDistributions = async () => {
-  const res = await api.get(
-    "/assets/partner/distributions",
-    partnerRequestConfig(),
-  );
-  return res.data;
+export const getPartnerDistributions = async (params?: PartnerScopeParams) => {
+  return getPartnerDistribution(params);
 };

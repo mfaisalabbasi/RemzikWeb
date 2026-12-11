@@ -5,24 +5,61 @@ import styles from "./styles/Profile.module.css";
 import ProfileForm from "./ProfileForm";
 import ProfileStats from "./ProfileStats";
 import ProfileAvatar from "./ProfileAvatar";
-import { getProfile, getProfileStats } from "@/app/integrations/api/profile";
+import {
+  getProfile,
+  getProfileStats,
+  PartnerProfileResponse,
+  PartnerProfileStatsResponse,
+} from "@/app/integrations/api/profile";
+import {
+  getMyOrganization,
+  getStoredOrganizationId,
+  MyOrganizationResponse,
+} from "@/app/integrations/api/organization";
 
 export default function PartnerProfilePage() {
-  const [profile, setProfile] = useState<any>(null);
-  const [stats, setStats] = useState<any>(null);
+  const [profile, setProfile] = useState<PartnerProfileResponse | null>(null);
+  const [stats, setStats] = useState<PartnerProfileStatsResponse | null>(null);
+  const [orgContext, setOrgContext] = useState<MyOrganizationResponse | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setErrorMsg(null);
+    const activeOrgId = getStoredOrganizationId();
+
     try {
-      const [profileRes, statsRes] = await Promise.all([
-        getProfile(),
-        getProfileStats(),
+      const [profileResult, statsResult, orgResult] = await Promise.allSettled([
+        getProfile(activeOrgId),
+        getProfileStats(activeOrgId),
+        getMyOrganization().catch(() => null),
       ]);
 
-      setProfile(profileRes);
-      setStats(statsRes);
+      if (orgResult.status === "fulfilled" && orgResult.value) {
+        setOrgContext(orgResult.value);
+      } else {
+        setOrgContext(null);
+      }
+
+      if (profileResult.status === "fulfilled" && profileResult.value) {
+        setProfile(profileResult.value);
+      } else {
+        const reason: any =
+          profileResult.status === "rejected" ? profileResult.reason : null;
+        setErrorMsg(
+          reason?.response?.data?.message ||
+            reason?.message ||
+            "Unable to load profile data.",
+        );
+      }
+
+      if (statsResult.status === "fulfilled" && statsResult.value) {
+        setStats(statsResult.value);
+      } else {
+        setStats(null);
+      }
     } catch (err: any) {
       console.error("Failed to fetch profile data:", err);
       setErrorMsg(
@@ -36,7 +73,7 @@ export default function PartnerProfilePage() {
   }, []);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, [fetchData]);
 
   if (loading) {
@@ -56,7 +93,9 @@ export default function PartnerProfilePage() {
     return <p className={styles.error}>Profile not found</p>;
   }
 
-  const currency = String(profile?.currency || "SAR");
+  const currency = String(
+    profile?.currency || orgContext?.organization?.defaultCurrency || "SAR",
+  );
 
   return (
     <div className={styles.wrapper}>
@@ -69,10 +108,33 @@ export default function PartnerProfilePage() {
             Profile &amp; <span style={{ color: "#059669" }}>Telemetry</span>
           </h2>
           <p className={styles.pageSubtitle}>
-            Manage account identity, profile media, and verified operational
-            telemetry.
+            Manage account identity, profile media, and active workspace
+            context.
           </p>
         </div>
+
+        {orgContext?.organization && (
+          <div
+            style={{
+              textAlign: "right",
+              fontSize: 12,
+              lineHeight: 1.5,
+              padding: "8px 12px",
+              borderRadius: 10,
+              border: "1px solid rgba(148, 163, 184, 0.25)",
+            }}
+          >
+            <div>
+              <strong>Active Organization:</strong>{" "}
+              {orgContext.organization.legalName}
+            </div>
+            {orgContext.currentRole && (
+              <div style={{ color: "#059669", fontWeight: 700 }}>
+                Role: {orgContext.currentRole}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className={styles.profileLayoutGrid}>

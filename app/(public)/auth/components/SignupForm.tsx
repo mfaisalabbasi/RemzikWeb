@@ -7,11 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { signupSchema } from "../../../integrations/validation/auth.schema";
 import { kycSchema } from "@/app/integrations/validation/kyc.schema";
-import {
-  login,
-  registerWithKyc,
-  provisionWallet,
-} from "../../../integrations/api/auth";
+import { login, registerWithKyc } from "../../../integrations/api/auth";
 import api from "../../../integrations/lib/axios";
 import { z } from "zod";
 import styles from "../styles/Auth.module.css";
@@ -186,10 +182,11 @@ function SignupFormContent() {
     if (isInvitationSignup) {
       setIsSubmitting(true);
       try {
+        const normalizedEmail = data.email.trim().toLowerCase();
         await api.post("/users/signup", {
           name: data.name.trim(),
           phone: data.phone.trim(),
-          email: data.email.trim().toLowerCase(),
+          email: normalizedEmail,
           password: data.password,
           role: "PARTNER",
         });
@@ -198,12 +195,11 @@ function SignupFormContent() {
 
         try {
           await login({
-            email: data.email.trim().toLowerCase(),
+            email: normalizedEmail,
             password: data.password,
           });
-          await provisionWallet();
         } catch {
-          // Session cookie from /users/signup or lazy wallet provisioning handles fallback
+          // Session cookie from /users/signup handles fallback
         }
 
         setPreferredPortal("PARTNER");
@@ -243,35 +239,35 @@ function SignupFormContent() {
     setIsSubmitting(true);
 
     try {
+      const normalizedEmail = authData.email.trim().toLowerCase();
       const formData = new FormData();
 
-      formData.append("name", authData.name);
-      formData.append("email", authData.email);
-      formData.append("phone", authData.phone);
+      formData.append("name", authData.name.trim());
+      formData.append("email", normalizedEmail);
+      formData.append("phone", authData.phone.trim());
       formData.append("password", authData.password);
       formData.append("role", selectedRole);
 
-      formData.append("fullName", kycData.fullName);
+      formData.append("fullName", kycData.fullName.trim());
       formData.append("dob", kycData.dob);
       if (kycData.idDocument?.[0])
         formData.append("idDocument", kycData.idDocument[0]);
       if (kycData.addressProof?.[0])
         formData.append("addressProof", kycData.addressProof[0]);
 
-      // 1. Submit Registration via integration service
-      await registerWithKyc(formData);
+      // 1. Submit Registration (backend provisions wallet idempotently)
+      const regRes = await registerWithKyc(formData);
 
-      setSuccess("Account created! Provisioning secure vault wallet...");
+      setSuccess("Account created and wallet provisioned!");
 
-      // 2. Authenticate session and provision embedded vault wallet
-      try {
-        await login({ email: authData.email, password: authData.password });
-        await provisionWallet();
-      } catch {
-        // Safe fallback if wallet provisioning happens lazily on backend session initialization
+      // 2. Ensure session cookie is set if not already established by registration response
+      if (!regRes?.accessToken) {
+        try {
+          await login({ email: normalizedEmail, password: authData.password });
+        } catch {
+          // Safe fallback if cookie was already set by /users/register-with-kyc
+        }
       }
-
-      setSuccess("Account and secure wallet initialized successfully!");
 
       const safeNext = getSafeRedirectUrl(rawNextParam);
 

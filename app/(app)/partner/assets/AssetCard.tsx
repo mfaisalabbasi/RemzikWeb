@@ -18,7 +18,12 @@ interface AssetCardProps {
   onStructureProduct: (asset: PartnerAssetRecord) => void;
 }
 
-const APPROVED_STAGES = new Set(["approved", "funding", "completed"]);
+const APPROVED_STAGES = new Set([
+  "approved",
+  "funding",
+  "active_offering",
+  "completed",
+]);
 
 function getGatePillStyle(status?: string): React.CSSProperties {
   const base: React.CSSProperties = {
@@ -58,7 +63,11 @@ function getGatePillStyle(status?: string): React.CSSProperties {
 }
 
 function getStageBadgeStyle(stageKey: string): React.CSSProperties {
-  if (stageKey === "funding" || stageKey === "approved") {
+  if (
+    stageKey === "funding" ||
+    stageKey === "approved" ||
+    stageKey === "active_offering"
+  ) {
     return {
       backgroundColor: "#ecfdf5",
       color: "#047857",
@@ -129,7 +138,6 @@ export default function AssetCard({
         backgroundColor: "#ffffff",
       }}
     >
-      {/* Header: Asset Name + Stage */}
       <div
         className={styles.header}
         style={{
@@ -205,7 +213,6 @@ export default function AssetCard({
         </span>
       </div>
 
-      {/* Dual-Gate Review Status Pills */}
       <div
         style={{
           display: "flex",
@@ -225,7 +232,6 @@ export default function AssetCard({
         </span>
       </div>
 
-      {/* Progress */}
       <div
         className={styles.progressWrapper}
         style={{
@@ -277,7 +283,6 @@ export default function AssetCard({
         </div>
       </div>
 
-      {/* Stats Grid */}
       <div className={styles.stats} style={{ gap: "8px" }}>
         <div
           className={styles.statBox}
@@ -356,7 +361,6 @@ export default function AssetCard({
         </div>
       </div>
 
-      {/* Product Action Footer */}
       <div
         style={{
           marginTop: "14px",

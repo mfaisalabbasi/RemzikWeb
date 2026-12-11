@@ -23,35 +23,39 @@ export interface RecoveryRequest {
 export default function RecoveryCenter() {
   const [request, setRequest] = useState<RecoveryRequest | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [isInitializing, setIsInitializing] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [successScreen, setSuccessScreen] = useState(false);
 
-  useEffect(() => {
-    fetchStatus();
-  }, []);
-
   const fetchStatus = async () => {
     try {
+      setErrorMsg(null);
       const res = await fetch(
         `${process.env.NEXT_PUBLIC_API_URL}/recovery/status`,
         {
           credentials: "include",
         },
       );
-      if (res.ok) {
-        const data = await res.json();
-        const activeRequest =
-          data?.request || (Array.isArray(data) ? data[0] : null);
-        setRequest(activeRequest);
+      if (!res.ok) {
+        throw new Error(`Failed to load recovery status (${res.status})`);
       }
-    } catch (err) {
+      const data = await res.json();
+      const activeRequest =
+        data?.request || (Array.isArray(data) ? data[0] : null);
+      setRequest(activeRequest);
+    } catch (err: any) {
       console.error("Failed to load recovery status", err);
+      setErrorMsg(err?.message || "Unable to load recovery status.");
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    fetchStatus();
+  }, []);
 
   const handleStartRecovery = async () => {
     try {
@@ -152,6 +156,21 @@ export default function RecoveryCenter() {
 
   return (
     <div className={styles.container}>
+      {errorMsg && (
+        <div
+          style={{
+            marginBottom: "0.75rem",
+            padding: "0.75rem 1rem",
+            borderRadius: "8px",
+            background: "rgba(239, 68, 68, 0.12)",
+            color: "#fca5a5",
+            fontSize: "0.85rem",
+          }}
+        >
+          {errorMsg}
+        </div>
+      )}
+
       {!request ? (
         <div className={styles.idleCard}>
           <div className={styles.shieldIcon}>🛡️</div>
