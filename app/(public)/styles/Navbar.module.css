@@ -1,9 +1,8 @@
 /* -------------------------------------------------------------
-   COMPACT INSTITUTIONAL NAVBAR (FIXED HEIGHT 56px)
+   COMPACT INSTITUTIONAL NAVBAR (FIXED HEIGHT 56px + SUB-NAV)
 ------------------------------------------------------------- */
 
 .header {
-  height: 56px;
   width: 100%;
   background: linear-gradient(
     180deg,
@@ -13,7 +12,7 @@
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   display: flex;
-  align-items: center;
+  flex-direction: column;
   position: fixed;
   top: 0;
   left: 0;
@@ -27,7 +26,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  height: 100%;
+  height: 56px;
   width: 100%;
   padding: 0 24px;
   max-width: 1400px;
@@ -88,9 +87,44 @@
   transition: all 0.2s ease;
 }
 
-.navLink:hover {
+.navLink:hover,
+.navLinkActive {
   color: #34d399;
   text-shadow: 0 0 10px rgba(52, 211, 153, 0.3);
+}
+
+/* Intelligence Sub-Navigation */
+.subNav {
+  width: 100%;
+  height: 40px;
+  background: rgba(5, 16, 12, 0.96);
+  border-top: 1px solid rgba(52, 211, 153, 0.1);
+}
+
+.subNavInner {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 100%;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 0 24px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.subNavLink {
+  color: #94a3b8;
+  text-decoration: none;
+  font-size: 0.74rem;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.subNavLink:hover,
+.subNavLinkActive {
+  color: #34d399;
 }
 
 /* Right Section */
@@ -118,6 +152,10 @@
 /* Responsive (Mobile) */
 @media (max-width: 900px) {
   .nav {
+    padding: 0 16px;
+  }
+
+  .subNavInner {
     padding: 0 16px;
   }
 

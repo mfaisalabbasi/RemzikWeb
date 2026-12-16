@@ -1,29 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import styles from "@/app/(public)/styles/Navbar.module.css";
 import GetStartedCTA from "./GetStarted";
 import Image from "next/image";
 import Logo from "@/public/finalrem.png";
-import { FiMenu, FiShield } from "react-icons/fi";
+import { FiShield } from "react-icons/fi";
 
 interface NavbarProps {
   onMenuClick?: () => void;
 }
 
 export default function Navbar({ onMenuClick }: NavbarProps) {
+  const pathname = usePathname() ?? "";
+  const isIntelligenceRoute = pathname.startsWith("/intelligence");
+
   return (
     <header className={styles.header}>
-      <nav className={styles.nav}>
+      <nav className={styles.nav} aria-label="Primary navigation">
         <div className={styles.leftSection}>
-          {/* <button
-            className={styles.menuBtn}
-            onClick={onMenuClick}
-            aria-label="Open menu"
-          >
-            <FiMenu size={18} />
-          </button> */}
-
           <Link href="/" className={styles.brand}>
             <Image
               src={Logo}
@@ -39,14 +35,22 @@ export default function Navbar({ onMenuClick }: NavbarProps) {
 
         {/* Center Links */}
         <div className={styles.centerLinks}>
-          <Link href="#marketplace" className={styles.navLink}>
+          <Link href="/#marketplace" className={styles.navLink}>
             Marketplace
           </Link>
-          <Link href="#vaults" className={styles.navLink}>
+          {/* <Link href="/#vaults" className={styles.navLink}>
             Real-World Assets
+          </Link> */}
+          <Link href="/#compliance" className={styles.navLink}>
+            Security &amp; Trust
           </Link>
-          <Link href="#compliance" className={styles.navLink}>
-            Security & Trust
+          <Link
+            href="/intelligence"
+            className={`${styles.navLink} ${
+              isIntelligenceRoute ? styles.navLinkActive : ""
+            }`}
+          >
+            Intelligence
           </Link>
         </div>
 

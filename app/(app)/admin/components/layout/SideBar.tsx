@@ -14,6 +14,7 @@ import {
   FiUser,
   FiTrendingUp,
   FiUsers,
+  FiBookOpen,
 } from "react-icons/fi";
 
 const navItems = [
@@ -25,6 +26,7 @@ const navItems = [
     icon: FiUsers,
   },
   { label: "Assets", href: "/admin/assets", icon: FiLayers },
+  { label: "Intelligence", href: "/admin/intelligence", icon: FiBookOpen },
   { label: "Blockchain", href: "/admin/blockchain", icon: FiTrendingUp },
   { label: "Profile", href: "/admin/profile", icon: FiUser },
 ];
