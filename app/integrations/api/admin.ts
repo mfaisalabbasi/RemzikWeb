@@ -1,8 +1,20 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { resolveRuntimeConfig } from "../../integrations/lib/runtime-config";
 
-/**
- * Helper to safely extract response data (JSON or empty object)
- */
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+const getApiUrl = async () => {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+};
+
 const parseResponseData = async (res: Response) => {
   const text = await res.text();
   if (!text) return {};
@@ -13,12 +25,10 @@ const parseResponseData = async (res: Response) => {
   }
 };
 
-/**
- * Standard GET helper with safe response parsing
- */
 const fetcher = async (path: string) => {
-  console.log(`🚀 Admin Requesting: ${API_URL}${path}`);
-  const res = await fetch(`${API_URL}${path}`, {
+  const apiUrl = await getApiUrl();
+  console.log(`🚀 Admin Requesting: ${apiUrl}${path}`);
+  const res = await fetch(`${apiUrl}${path}`, {
     method: "GET",
     credentials: "include",
     cache: "no-store",
@@ -34,13 +44,11 @@ const fetcher = async (path: string) => {
   return data;
 };
 
-/**
- * Standard POST/PATCH helper with safe response parsing
- */
 const poster = async (path: string, body: any, method: string = "POST") => {
-  console.log(`🚀 Admin Action [${method}]: ${API_URL}${path}`, body);
-  const res = await fetch(`${API_URL}${path}`, {
-    method: method,
+  const apiUrl = await getApiUrl();
+  console.log(`🚀 Admin Action [${method}]: ${apiUrl}${path}`, body);
+  const res = await fetch(`${apiUrl}${path}`, {
+    method,
     credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
@@ -55,14 +63,12 @@ const poster = async (path: string, body: any, method: string = "POST") => {
   return data;
 };
 
-// --- DASHBOARD & ANALYTICS ---
 export const getAdminDashboardStats = () => fetcher("/analytics/admin");
 export const getUrgentQueue = () => fetcher("/admin/urgent-queue");
 export const getPipelineSnapshot = () => fetcher("/admin/pipeline-snapshot");
 export const getComplianceStatus = () => fetcher("/admin/compliance-status");
 export const getLiquidityMonitor = () => fetcher("/admin/liquidity-monitor");
 
-// --- BROADCASTS & COMMUNICATION ---
 export const getBroadcasts = () => fetcher("/admin/broadcasts");
 export const postBroadcast = (payload: {
   title: string;
@@ -70,14 +76,12 @@ export const postBroadcast = (payload: {
   target: string;
 }) => poster("/admin/broadcasts", payload, "POST");
 
-// --- YIELD DISTRIBUTION ENGINE ---
 export const getPendingBatches = () => fetcher("/admin/distributions/pending");
 export const approveDistribution = (batchId: string) =>
   poster(`/admin/distributions/approve/${batchId}`, {}, "POST");
 export const rejectDistribution = (batchId: string, reason: string) =>
   poster(`/admin/distributions/reject/${batchId}`, { reason }, "POST");
 
-// --- INVESTOR GOVERNANCE ---
 export const approveInvestorKyc = (id: string) =>
   poster(`/admin/investors/${id}/approve-kyc`, {}, "PATCH");
 
@@ -87,7 +91,6 @@ export const rejectInvestorKyc = (id: string, reason: string) =>
 export const toggleInvestorFreeze = (id: string, reason: string) =>
   poster(`/admin/investors/${id}/toggle-freeze`, { reason }, "PATCH");
 
-// --- PARTNER & KYB GOVERNANCE ---
 export const updatePartnerStatusApi = (
   targetId: string,
   status: string,

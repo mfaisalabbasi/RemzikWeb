@@ -9,11 +9,23 @@ import {
   AlertCircle,
 } from "lucide-react";
 import styles from "./assets.module.css";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
 
-/**
- * Interface defining the institutional ledger data structure.
- * This prevents the TypeScript 'never[]' assignment error.
- */
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
+
 interface DistributionRecord {
   batchId: string;
   period: string;
@@ -23,15 +35,17 @@ interface DistributionRecord {
 }
 
 export const DistributionRegistry = ({ assetId }: { assetId: string }) => {
-  // Explicitly typing the state to match our fintech record structure
   const [data, setData] = useState<DistributionRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchLedger = async () => {
       try {
+        const apiUrl = await getApiUrl();
         const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/admin/assets/${assetId}/distributions`,
+          `${apiUrl}/admin/assets/${assetId}/distributions`,
           {
             credentials: "include",
           },
@@ -40,18 +54,23 @@ export const DistributionRegistry = ({ assetId }: { assetId: string }) => {
         if (!res.ok) throw new Error("Failed to sync ledger");
 
         const json = await res.json();
-        // Setting the typed data from the communication layer
-        setData(Array.isArray(json) ? json : []);
+        if (active) setData(Array.isArray(json) ? json : []);
       } catch (e) {
         console.error("Ledger Sync Error:", e);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     if (assetId) {
       fetchLedger();
+    } else {
+      setLoading(false);
     }
+
+    return () => {
+      active = false;
+    };
   }, [assetId]);
 
   if (loading) {
@@ -66,7 +85,6 @@ export const DistributionRegistry = ({ assetId }: { assetId: string }) => {
 
   return (
     <div className={styles.assetModuleCard}>
-      {/* Institutional Header */}
       <div className={styles.moduleHeader}>
         <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
           <div className={styles.iconCircle}>
@@ -84,7 +102,6 @@ export const DistributionRegistry = ({ assetId }: { assetId: string }) => {
         </button>
       </div>
 
-      {/* Dynamic Content Section */}
       <div
         className={styles.registryScrollArea}
         style={{ marginTop: "1.5rem" }}
@@ -99,7 +116,6 @@ export const DistributionRegistry = ({ assetId }: { assetId: string }) => {
               </tr>
             </thead>
             <tbody>
-              {/* FIXED: Using composite key (batchId + index) to resolve console errors */}
               {data.map((row, index) => (
                 <tr key={`${row.batchId}-${index}`}>
                   <td>

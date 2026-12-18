@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import styles from "../components/wallet/Wallet.module.css";
 import WalletSummary from "../components/wallet/WalletSummary";
 import WalletActions from "../components/wallet/WalletActions";
@@ -22,8 +22,17 @@ export default function WalletPage() {
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const activeRef = useRef(true);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
 
   const loadData = useCallback(async () => {
+    if (!activeRef.current) return;
     setLoading(true);
     setWallet(null);
     setTransactions([]);
@@ -34,12 +43,13 @@ export default function WalletPage() {
         getWalletTransactions(),
       ]);
 
+      if (!activeRef.current) return;
       setWallet(walletRes);
       setTransactions(transRes);
     } catch (err) {
-      console.error("Data fetch error:", err);
+      if (activeRef.current) console.error("Data fetch error:", err);
     } finally {
-      setLoading(false);
+      if (activeRef.current) setLoading(false);
     }
   }, []);
 

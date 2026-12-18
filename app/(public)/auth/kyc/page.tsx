@@ -7,6 +7,22 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { kycSchema } from "@/app/integrations/validation/kyc.schema";
 import { z } from "zod";
 import styles from "../styles/kyc.module.css";
+import { resolveRuntimeConfig } from "../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 type KYCFormData = z.infer<typeof kycSchema>;
 
@@ -15,7 +31,6 @@ interface KYCProps {
   onComplete?: () => void;
 }
 
-// 🛡️ Human-friendly error message translator for KYC submission
 const getFriendlyErrorMessage = (rawMessage: string): string => {
   const msg = rawMessage.toLowerCase();
 
@@ -41,7 +56,6 @@ const getFriendlyErrorMessage = (rawMessage: string): string => {
     return "Our servers are experiencing a brief hiccup. Please try again shortly.";
   }
 
-  // Fallback for general or technical strings
   return "KYC verification submission failed. Please check your details and try again.";
 };
 
@@ -63,6 +77,7 @@ export default function KYCPage({ role, onComplete }: KYCProps) {
     setServerError("");
 
     try {
+      const apiUrl = await getApiUrl();
       const formData = new FormData();
 
       formData.append("fullName", data.fullName);
@@ -70,7 +85,7 @@ export default function KYCPage({ role, onComplete }: KYCProps) {
       formData.append("idDocument", data.idDocument[0]);
       formData.append("addressProof", data.addressProof[0]);
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/kyc/submit`, {
+      const res = await fetch(`${apiUrl}/kyc/submit`, {
         method: "POST",
         body: formData,
         credentials: "include",
@@ -91,10 +106,7 @@ export default function KYCPage({ role, onComplete }: KYCProps) {
         throw new Error(message);
       }
 
-      /**
-       * Fetch current user to detect role safely
-       */
-      const meRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/me`, {
+      const meRes = await fetch(`${apiUrl}/auth/me`, {
         credentials: "include",
       });
 
@@ -107,9 +119,6 @@ export default function KYCPage({ role, onComplete }: KYCProps) {
 
       onComplete?.();
 
-      /**
-       * Redirect based on role
-       */
       if (user.role === "INVESTOR") {
         router.push("/investor");
       } else if (user.role === "PARTNER") {
@@ -144,7 +153,6 @@ export default function KYCPage({ role, onComplete }: KYCProps) {
         {serverError && <div className={styles.errorBox}>{serverError}</div>}
 
         <form className={styles.form} onSubmit={handleSubmit(onSubmit)}>
-          {/* Full Name */}
           <label className={styles.field}>
             Full Name
             <input
@@ -158,7 +166,6 @@ export default function KYCPage({ role, onComplete }: KYCProps) {
             )}
           </label>
 
-          {/* DOB */}
           <label className={styles.field}>
             Date of Birth
             <input
@@ -171,7 +178,6 @@ export default function KYCPage({ role, onComplete }: KYCProps) {
             )}
           </label>
 
-          {/* ID Document */}
           <label className={styles.field}>
             Identity Document
             <input
@@ -187,7 +193,6 @@ export default function KYCPage({ role, onComplete }: KYCProps) {
             )}
           </label>
 
-          {/* Address Proof */}
           <label className={styles.field}>
             Address Proof
             <input

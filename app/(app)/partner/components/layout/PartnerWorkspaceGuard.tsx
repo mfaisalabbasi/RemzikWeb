@@ -83,7 +83,7 @@ export function PartnerWorkspaceGuard({ children }: { children: ReactNode }) {
     let active = true;
 
     async function checkAccess() {
-      setChecking(true);
+      if (active) setChecking(true);
       try {
         const [orgRes, meRes] = await Promise.all([
           getMyOrganization().catch(() => null),
@@ -124,12 +124,14 @@ export function PartnerWorkspaceGuard({ children }: { children: ReactNode }) {
           router.replace("/partner/organization");
           return;
         }
-      } finally {
+
+        if (active) setChecking(false);
+      } catch {
         if (active) setChecking(false);
       }
     }
 
-    checkAccess();
+    void checkAccess();
     return () => {
       active = false;
     };

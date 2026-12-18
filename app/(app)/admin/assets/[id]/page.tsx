@@ -13,6 +13,22 @@ import { MarketMetrics } from "../../components/assets/MarketMetrics";
 import { AssetProgressModule } from "../../components/assets/AssetProgressModule";
 import { SecondaryMarketDashboard } from "../../components/assets/SecondaryMarketDashboard";
 import { DistributionRegistry } from "../../components/assets/DistributionRegistry";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 interface AssetParams {
   id: string;
@@ -23,7 +39,6 @@ export default function AssetDetail({
 }: {
   params: Promise<AssetParams>;
 }) {
-  // Unwrapping the async params (Required for Next.js 15+)
   const resolvedParams = React.use(params);
   const assetId = resolvedParams.id;
 
@@ -33,12 +48,10 @@ export default function AssetDetail({
 
   const fetchAssetDetails = useCallback(async () => {
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/admin/assets/${assetId}`,
-        {
-          credentials: "include",
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/admin/assets/${assetId}`, {
+        credentials: "include",
+      });
 
       if (!res.ok) throw new Error("Asset not found");
 

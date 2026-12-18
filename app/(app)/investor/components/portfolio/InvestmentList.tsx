@@ -4,6 +4,22 @@ import { useEffect, useState, useMemo } from "react";
 import InvestmentCard from "./InvestmentCard";
 import styles from "./Portfolio.module.css";
 import { Briefcase, Search, X } from "lucide-react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 function normalizeTrancheName(
   baseTitle: string,
@@ -28,25 +44,30 @@ export default function InvestmentList() {
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
+    let active = true;
+
     const fetchData = async () => {
       setLoading(true);
       try {
-        const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/investors/profile`,
-          {
-            credentials: "include",
-            cache: "no-store",
-          },
-        );
+        const apiUrl = await getApiUrl();
+        const res = await fetch(`${apiUrl}/investors/profile`, {
+          credentials: "include",
+          cache: "no-store",
+        });
         const result = await res.json();
-        setData(result);
+        if (active) setData(result);
       } catch (err) {
-        console.error("Ledger Sync Error:", err);
+        if (active) console.error("Ledger Sync Error:", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
+
     fetchData();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const investments = useMemo(() => {
@@ -117,7 +138,6 @@ export default function InvestmentList() {
           <p>Institutional grade asset management & performance telemetry</p>
         </div>
 
-        {/* Consolidated Single Metric Ribbon with Profit / Loss Included */}
         <div className={styles.summaryRibbon}>
           <div className={styles.statItem}>
             <label>Total Invested</label>
@@ -137,7 +157,6 @@ export default function InvestmentList() {
 
           <div className={styles.statDivider} />
 
-          {/* Added Profit / Loss Item Directly Into Header Ribbon */}
           <div className={styles.statItem}>
             <label>Profit / Loss</label>
             <div

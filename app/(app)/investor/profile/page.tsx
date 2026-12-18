@@ -9,6 +9,22 @@ import Sidebar from "../components/profile/Sidebar";
 import EditProfileModal from "../components/profile/EditProfileModal";
 import ProfileHero from "../components/profile/ProfileHero";
 import RecoveryCenter from "../components/profile/RecoveryCenter";
+import { resolveRuntimeConfig } from "../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export default function ProfilePage() {
   const [user, setUser] = useState<any>(null);
@@ -17,48 +33,46 @@ export default function ProfilePage() {
     "overview",
   );
 
-  const [tempMode, setTempMode] = useState<"OFF_CHAIN" | "ON_CHAIN">(
-    "OFF_CHAIN",
-  );
-  const [isSavingPref, setIsSavingPref] = useState(false);
-
   useEffect(() => {
+    let active = true;
+
     const load = async () => {
       try {
-        const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/investors/profile`,
-          { credentials: "include" },
-        );
+        const apiUrl = await getApiUrl();
+        const res = await fetch(`${apiUrl}/investors/profile`, {
+          credentials: "include",
+        });
 
         const data = await res.json();
 
         if (!res.ok) throw new Error();
 
-        setUser(data);
-        if (data.distributionMode) {
-          setTempMode(data.distributionMode);
+        if (active) {
+          setUser(data);
         }
       } catch (err) {
-        console.error("Profile load failed", err);
+        if (active) console.error("Profile load failed", err);
       }
     };
 
     load();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSave = async (updated: { name: string; email: string }) => {
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/investors/profile`,
-        {
-          method: "PATCH",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(updated),
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/investors/profile`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify(updated),
+      });
 
       if (!res.ok) throw new Error();
 
@@ -91,7 +105,6 @@ export default function ProfilePage() {
       <div className={styles.leftColumn}>
         <ProfileHero {...user} onEdit={() => setEditOpen(true)} />
 
-        {/* Tab Navigation */}
         <div
           style={{
             display: "flex",

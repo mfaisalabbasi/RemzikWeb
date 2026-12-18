@@ -11,6 +11,22 @@ import InvestmentPanel from "../../components/assets/detail/InvestmentPanel";
 import TrustSignals from "../../components/assets/detail/TrustSignals";
 import Loading from "../../components/assets/detail/loading";
 import OnChainTelemetryBar from "../../components/assets/detail/OnChainTelemetryBar";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 type RiskLevel = "Low" | "Moderate" | "High";
 
@@ -79,28 +95,37 @@ export default function AssetDetailPage() {
 
   useEffect(() => {
     if (!assetId) return;
+    let active = true;
 
-    fetch(`${process.env.NEXT_PUBLIC_API_URL}/assets/${assetId}`, {
-      credentials: "include",
-    })
-      .then((res) => {
+    const loadAsset = async () => {
+      try {
+        const apiUrl = await getApiUrl();
+        const res = await fetch(`${apiUrl}/assets/${assetId}`, {
+          credentials: "include",
+        });
         if (!res.ok) throw new Error("Failed to fetch asset");
-        return res.json();
-      })
-      .then((data: ApiAsset) => {
+        const data: ApiAsset = await res.json();
+
+        if (!active) return;
         setAsset(data);
         const list = Array.isArray(data?.products) ? data.products : [];
         const fromQuery = queryProductId
           ? list.find((p) => String(p.id) === String(queryProductId))
           : undefined;
-        // Default to the first tranche (e.g. Tranche 1) unless a specific productId is requested
         const initialTranche = fromQuery || list[0];
         setSelectedProductId(initialTranche?.id || "");
-      })
-      .catch((err) => {
-        console.error("Asset fetch error:", err);
-      })
-      .finally(() => setLoading(false));
+      } catch (err) {
+        if (active) console.error("Asset fetch error:", err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    loadAsset();
+
+    return () => {
+      active = false;
+    };
   }, [assetId, queryProductId]);
 
   const products = useMemo(

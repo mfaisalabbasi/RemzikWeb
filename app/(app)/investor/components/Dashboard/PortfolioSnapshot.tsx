@@ -10,16 +10,22 @@ export default function PortfolioSnapshot() {
   const [data, setData] = useState<any>(null);
 
   useEffect(() => {
+    let active = true;
+
     const fetchData = async () => {
       try {
         const res = await getDashboardStats();
-        setData(res);
+        if (active) setData(res);
       } catch (err) {
-        console.error("Portfolio Snapshot Fetch Error:", err);
+        if (active) console.error("Portfolio Snapshot Fetch Error:", err);
       }
     };
 
     fetchData();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (!data) {
@@ -53,7 +59,6 @@ export default function PortfolioSnapshot() {
         </div>
       </div>
 
-      {/* INSTITUTIONAL CHART VISUALIZATION */}
       <div className={styles.chartWrapper}>
         <div className={styles.chartVisualOverlay}>
           <div className={styles.chartHeaderStats}>
@@ -62,7 +67,6 @@ export default function PortfolioSnapshot() {
               <TrendingUp size={12} /> Live Feed
             </span>
           </div>
-          {/* Stylized CSS wave graph representation */}
           <div className={styles.mockWaveGraph}>
             <div className={styles.waveLine} />
           </div>

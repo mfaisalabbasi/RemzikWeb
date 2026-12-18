@@ -4,17 +4,30 @@ import { useEffect, useState } from "react";
 import NotificationList from "./NotificationList";
 import { useNotifications } from "@/app/integrations/hooks/useNotifications";
 import { getCurrentUser } from "@/app/integrations/api/auth";
-import { Bell, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
 export default function NotificationPage() {
   const [userId, setUserId] = useState<string>();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    getCurrentUser().then((user) => {
-      if (user?.id) setUserId(user.id);
-      setReady(true);
-    });
+    let active = true;
+
+    getCurrentUser()
+      .then((user) => {
+        if (!active) return;
+        if (user?.id) setUserId(user.id);
+        setReady(true);
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error("Failed to load current user for notifications:", err);
+        setReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const { notifications, unreadCount, loading, markAsReadLocal } =
@@ -66,7 +79,6 @@ export default function NotificationPage() {
         fontFamily: "Plus Jakarta Sans, sans-serif",
       }}
     >
-      {/* Header Badge */}
       <div
         style={{
           display: "inline-flex",
@@ -108,7 +120,6 @@ export default function NotificationPage() {
           Notifications
         </h1>
 
-        {/* Live Unread Badge */}
         {unreadCount > 0 ? (
           <span
             style={{

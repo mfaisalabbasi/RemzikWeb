@@ -26,6 +26,7 @@ import {
 import api from "@/app/integrations/lib/axios";
 import { useAppWallet } from "@/app/integrations/context/WalletContext";
 import { useAlert } from "@/app/integrations/Alert/AlertContext";
+import { resolveRuntimeConfig } from "../../../integrations/lib/runtime-config";
 import styles from "./Distributions.module.css";
 
 interface DistributionItem {
@@ -46,9 +47,43 @@ interface DistributionItem {
   assetType: string;
 }
 
-const YIELD_NOTARY_ADDRESS =
+const DEFAULT_RPC_URL =
+  process.env.NEXT_PUBLIC_LOCAL_RPC_URL ||
+  process.env.NEXT_PUBLIC_RPC_URL ||
+  "http://localhost:8545";
+
+const DEFAULT_CHAIN_ID = Number(
+  process.env.NEXT_PUBLIC_LOCAL_CHAIN_ID ||
+    process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+    31337,
+);
+
+const DEFAULT_YIELD_NOTARY_ADDRESS =
+  process.env.NEXT_PUBLIC_LOCAL_YIELD_NOTARY_ADDRESS ||
   process.env.NEXT_PUBLIC_YIELD_NOTARY_ADDRESS ||
   "0x959922bE3CAee4b8Cd9a407cc3ac1C251C2007B1";
+
+async function getClaimRuntimeConfig(): Promise<{
+  rpcUrl: string;
+  chainId: number;
+  yieldNotaryAddress: string;
+}> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return {
+      rpcUrl: cfg.rpcUrl || DEFAULT_RPC_URL,
+      chainId: Number(cfg.chainId || DEFAULT_CHAIN_ID),
+      yieldNotaryAddress:
+        cfg.contracts?.yieldNotary || DEFAULT_YIELD_NOTARY_ADDRESS,
+    };
+  } catch {
+    return {
+      rpcUrl: DEFAULT_RPC_URL,
+      chainId: DEFAULT_CHAIN_ID,
+      yieldNotaryAddress: DEFAULT_YIELD_NOTARY_ADDRESS,
+    };
+  }
+}
 
 function normalizeTrancheName(
   baseTitle: string,
@@ -88,84 +123,130 @@ export default function DistributionsPage() {
 
   const activeClaimBatchRef = useRef<string | null>(null);
   const activeClaimItemIdRef = useRef<string | null>(null);
+  const signerIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasLoadedOnceRef = useRef(false);
 
   const { userWalletAddress } = useAppWallet();
   const { showAlert } = useAlert();
 
-  const fetchDistributions = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await api.get("/distributions/my-distributions", {
-        withCredentials: true,
-      });
-      const data = res.data;
+  const fetchDistributions = useCallback(
+    async (isActive?: () => boolean, options?: { silent?: boolean }) => {
+      const canUpdate = () => (isActive ? isActive() : true);
+      const showSpinner = !options?.silent && !hasLoadedOnceRef.current;
 
-      const mapped: DistributionItem[] = (
-        Array.isArray(data) ? data : data?.distributions || []
-      ).map((item: any) => {
-        const assetTitle = item.asset?.title || "Tokenized RWA Asset";
-        const rawTranche =
-          item.trancheName ||
-          item.productName ||
-          item.product?.productName ||
-          null;
+      try {
+        if (canUpdate() && showSpinner) setLoading(true);
+        const res = await api.get("/distributions/my-distributions", {
+          withCredentials: true,
+        });
+        const data = res.data;
 
-        return {
-          id: item.id,
-          batchId: item.batchId,
-          productId: item.productId || item.product?.id || null,
-          trancheName: normalizeTrancheName(assetTitle, rawTranche),
-          title: assetTitle,
-          location: item.asset?.location || "Verified Location",
-          date: new Date(item.period || item.createdAt).toLocaleDateString(
-            "en-US",
-            {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            },
-          ),
-          amount: Number(item.amount || 0),
-          currency: "SAR",
-          status:
-            item.status === "PAID"
-              ? "Paid"
-              : item.status === "READY"
-                ? "Ready"
-                : "Upcoming",
-          distributionMode: item.distributionMode,
-          txHash: item.txHash,
-          tokenStandard:
-            item.product?.tokenStandard ||
-            item.asset?.tokenStandard ||
-            "ERC-3643 (RWA Token)",
-          yieldRate: item.product?.expectedYield
-            ? `${item.product.expectedYield}% APY`
-            : item.asset?.yieldRate || "8.0% APY",
-          assetType: item.asset?.assetType || "Prime Real Estate",
-        };
-      });
+        const mapped: DistributionItem[] = (
+          Array.isArray(data) ? data : data?.distributions || []
+        ).map((item: any) => {
+          const assetTitle = item.asset?.title || "Tokenized RWA Asset";
+          const rawTranche =
+            item.trancheName ||
+            item.productName ||
+            item.product?.productName ||
+            null;
 
-      setDistributions(mapped);
-    } catch (err) {
-      console.error("Failed to load distributions:", err);
-      setDistributions([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+          return {
+            id: item.id,
+            batchId: item.batchId,
+            productId: item.productId || item.product?.id || null,
+            trancheName: normalizeTrancheName(assetTitle, rawTranche),
+            title: assetTitle,
+            location: item.asset?.location || "Verified Location",
+            date: new Date(item.period || item.createdAt).toLocaleDateString(
+              "en-US",
+              {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              },
+            ),
+            amount: Number(item.amount || 0),
+            currency: "SAR",
+            status:
+              item.status === "PAID"
+                ? "Paid"
+                : item.status === "READY"
+                  ? "Ready"
+                  : "Upcoming",
+            distributionMode: item.distributionMode,
+            txHash: item.txHash,
+            tokenStandard:
+              item.product?.tokenStandard ||
+              item.asset?.tokenStandard ||
+              "ERC-3643 (RWA Token)",
+            yieldRate: item.product?.expectedYield
+              ? `${item.product.expectedYield}% APY`
+              : item.asset?.yieldRate || "8.0% APY",
+            assetType: item.asset?.assetType || "Prime Real Estate",
+          };
+        });
+
+        if (canUpdate()) {
+          hasLoadedOnceRef.current = true;
+          setDistributions(mapped);
+        }
+      } catch (err) {
+        if (canUpdate()) {
+          console.error("Failed to load distributions:", err);
+          if (!hasLoadedOnceRef.current) setDistributions([]);
+        }
+      } finally {
+        if (canUpdate()) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
+  const refreshDistributionsWithRetry = useCallback(
+    async (isActive?: () => boolean) => {
+      await fetchDistributions(isActive, { silent: true });
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+      }
+      retryTimerRef.current = setTimeout(() => {
+        if (isActive && !isActive()) return;
+        void fetchDistributions(isActive, { silent: true });
+      }, 1200);
+    },
+    [fetchDistributions],
+  );
 
   useEffect(() => {
-    fetchDistributions();
+    let active = true;
+    fetchDistributions(() => active);
+    return () => {
+      active = false;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+      }
+    };
   }, [fetchDistributions]);
 
   useEffect(() => {
-    const handleMessage = async (event: MessageEvent) => {
-      try {
-        if (event.origin && event.origin !== window.location.origin) {
-          return;
-        }
+    let active = true;
 
+    const handleMessage = async (event: MessageEvent) => {
+      if (!active) return;
+      if (event.origin && event.origin !== window.location.origin) {
+        return;
+      }
+      if (
+        signerIframeRef.current?.contentWindow &&
+        event.source !== signerIframeRef.current.contentWindow
+      ) {
+        return;
+      }
+
+      try {
         let data = event.data;
         if (typeof data === "string") {
           try {
@@ -187,7 +268,29 @@ export default function DistributionsPage() {
             data.payload?.batchId ||
             activeClaimBatchRef.current ||
             selectedItem?.batchId;
+          const claimedItemId =
+            activeClaimItemIdRef.current || selectedItem?.id;
           const txHash = data.txHash || data.payload?.txHash;
+
+          activeClaimBatchRef.current = null;
+          activeClaimItemIdRef.current = null;
+
+          if (!active) return;
+          setSignUrl(null);
+          setModalVisible(false);
+          setSelectedItem(null);
+
+          // Optimistically mark claimed item/batch as Paid so UI updates immediately
+          setDistributions((prev) =>
+            prev.map((d) => {
+              const matchesBatch =
+                batchIdToConfirm && d.batchId === batchIdToConfirm;
+              const matchesId = claimedItemId && d.id === claimedItemId;
+              return matchesBatch || matchesId
+                ? { ...d, status: "Paid", txHash: txHash || d.txHash }
+                : d;
+            }),
+          );
 
           if (batchIdToConfirm) {
             try {
@@ -204,18 +307,16 @@ export default function DistributionsPage() {
             }
           }
 
-          activeClaimBatchRef.current = null;
-          activeClaimItemIdRef.current = null;
-          setSignUrl(null);
-          setModalVisible(false);
+          if (!active) return;
           showAlert(
             "success",
             "On-chain yield claim & cryptographic signature verified!",
           );
-          await fetchDistributions();
+          await refreshDistributionsWithRetry(() => active);
         } else if (data.type === "CLAIM_FAILED" || data.type === "TX_FAILED") {
           activeClaimBatchRef.current = null;
           activeClaimItemIdRef.current = null;
+          if (!active) return;
           setSignUrl(null);
           showAlert(
             "error",
@@ -228,8 +329,17 @@ export default function DistributionsPage() {
     };
 
     window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
-  }, [fetchDistributions, selectedItem?.batchId, showAlert]);
+    return () => {
+      active = false;
+      window.removeEventListener("message", handleMessage);
+    };
+  }, [
+    fetchDistributions,
+    refreshDistributionsWithRetry,
+    selectedItem?.batchId,
+    selectedItem?.id,
+    showAlert,
+  ]);
 
   const totalDistributed = useMemo(() => {
     return distributions
@@ -298,17 +408,18 @@ export default function DistributionsPage() {
 
     try {
       setIsCheckingClaim(true);
+      const { rpcUrl, chainId, yieldNotaryAddress } =
+        await getClaimRuntimeConfig();
+
       const proofRes = await api.get(
         `/distributions/proof/${encodeURIComponent(item.batchId)}`,
         { withCredentials: true },
       );
       const proofPayload = proofRes.data;
 
-      const provider = new ethers.JsonRpcProvider(
-        process.env.NEXT_PUBLIC_RPC_URL || "http://localhost:8545",
-      );
+      const provider = new ethers.JsonRpcProvider(rpcUrl);
       const notaryContract = new ethers.Contract(
-        YIELD_NOTARY_ADDRESS,
+        yieldNotaryAddress,
         [
           "function isClaimed(bytes32 _batchId, address _account) view returns (bool)",
         ],
@@ -340,7 +451,7 @@ export default function DistributionsPage() {
           "info",
           "Yield for this distribution has already been claimed.",
         );
-        await fetchDistributions();
+        await fetchDistributions(undefined, { silent: true });
         return;
       }
 
@@ -361,10 +472,10 @@ export default function DistributionsPage() {
       ]);
 
       const txPayload = {
-        to: YIELD_NOTARY_ADDRESS,
+        to: yieldNotaryAddress,
         data: callData,
         value: "0x0",
-        chainId: Number(process.env.NEXT_PUBLIC_TARGET_CHAIN_ID || 31337),
+        chainId,
       };
 
       const tokenRes = await api.get("/auth/privy-token", {
@@ -380,7 +491,7 @@ export default function DistributionsPage() {
         `/auth/sign` +
         `?batchId=${encodeURIComponent(item.batchId)}` +
         `&payload=${encodedPayload}` +
-        `&contractAddress=${encodeURIComponent(YIELD_NOTARY_ADDRESS)}` +
+        `&contractAddress=${encodeURIComponent(yieldNotaryAddress)}` +
         `&autoAuth=true`;
 
       if (item.productId) {
@@ -788,6 +899,7 @@ export default function DistributionsPage() {
             </div>
 
             <iframe
+              ref={signerIframeRef}
               src={signUrl}
               className={styles.enclaveFrame}
               title="Yield Distribution Claim Signer"

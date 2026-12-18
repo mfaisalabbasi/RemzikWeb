@@ -2,6 +2,22 @@
 import React, { useEffect, useState } from "react";
 import styles from "./assets.module.css";
 import { Activity, ArrowUpRight, TrendingUp, Users } from "lucide-react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 interface MarketActivityLogProps {
   assetId: string;
@@ -12,25 +28,32 @@ export const MarketActivityLog = ({ assetId }: MarketActivityLogProps) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchMarketActivity = async () => {
       try {
-        // This endpoint should aggregate Investments and Trades for this asset
-        const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/admin/assets/${assetId}/activity`,
-          {
-            credentials: "include",
-          },
-        );
+        const apiUrl = await getApiUrl();
+        const res = await fetch(`${apiUrl}/admin/assets/${assetId}/activity`, {
+          credentials: "include",
+        });
         const data = await res.json();
-        setActivities(data);
+        if (active) setActivities(Array.isArray(data) ? data : []);
       } catch (err) {
         console.error("Market Activity Fetch Error:", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
-    if (assetId) fetchMarketActivity();
+    if (assetId) {
+      fetchMarketActivity();
+    } else {
+      setLoading(false);
+    }
+
+    return () => {
+      active = false;
+    };
   }, [assetId]);
 
   return (

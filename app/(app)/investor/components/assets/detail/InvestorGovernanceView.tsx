@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { useSearchParams } from "next/navigation";
 import { ethers } from "ethers";
 import {
@@ -13,7 +19,38 @@ import {
 } from "lucide-react";
 import api from "@/app/integrations/lib/axios";
 import { useAppWallet } from "@/app/integrations/context/WalletContext";
+import { resolveRuntimeConfig } from "../../../../../integrations/lib/runtime-config";
 import styles from "./Invest.module.css";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+const DEFAULT_CHAIN_ID = Number(
+  process.env.NEXT_PUBLIC_LOCAL_CHAIN_ID ||
+    process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+    31337,
+);
+
+async function getRuntimeEndpoints(): Promise<{
+  apiUrl: string;
+  chainId: number;
+}> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return {
+      apiUrl: (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, ""),
+      chainId: Number(cfg.chainId || DEFAULT_CHAIN_ID),
+    };
+  } catch {
+    return {
+      apiUrl: DEFAULT_API_URL,
+      chainId: DEFAULT_CHAIN_ID,
+    };
+  }
+}
 
 interface Proposal {
   id: string;
@@ -65,9 +102,9 @@ export const InvestorGovernanceView = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isVoting, setIsVoting] = useState<number | null>(null);
 
-  // 🚀 Shared Secure Enclave Iframe Signer State
   const [signUrl, setSignUrl] = useState<string | null>(null);
   const [activeProposalId, setActiveProposalId] = useState<number | null>(null);
+  const signerIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const { userWalletAddress } = useAppWallet();
 
@@ -110,50 +147,86 @@ export const InvestorGovernanceView = ({
     };
   }, [asset, assetTitle, activeProductId]);
 
-  const fetchProposals = useCallback(async () => {
-    if (!assetId) {
-      setLoading(false);
-      setErrorMsg("Asset ID is missing.");
-      return;
-    }
+  const fetchProposals = useCallback(
+    async (isActive?: () => boolean) => {
+      const canUpdate = () => (isActive ? isActive() : true);
 
-    setLoading(true);
-    setErrorMsg(null);
-
-    const rawBase =
-      process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api";
-    const normalizedBase = rawBase.endsWith("/api")
-      ? rawBase
-      : `${rawBase}/api`;
-
-    const query = resolvedProductId
-      ? `?productId=${encodeURIComponent(resolvedProductId)}`
-      : "";
-    const apiUrl = `${normalizedBase}/governance/${assetId}/proposals${query}`;
-
-    try {
-      const res = await fetch(apiUrl);
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(`Failed to fetch proposals: ${res.status} ${text}`);
+      if (!assetId) {
+        if (canUpdate()) {
+          setLoading(false);
+          setErrorMsg("Asset ID is missing.");
+        }
+        return;
       }
-      const data = await res.json();
-      setProposals(Array.isArray(data) ? data : data.proposals || []);
-    } catch (err: any) {
-      console.error("Governance fetch error:", err);
-      setErrorMsg(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [assetId, resolvedProductId]);
+
+      if (canUpdate()) {
+        setLoading(true);
+        setErrorMsg(null);
+      }
+
+      try {
+        const { apiUrl } = await getRuntimeEndpoints();
+        const normalizedBase = apiUrl.endsWith("/api")
+          ? apiUrl
+          : `${apiUrl}/api`;
+        const query = resolvedProductId
+          ? `?productId=${encodeURIComponent(resolvedProductId)}`
+          : "";
+        const requestUrl = `${normalizedBase}/governance/${encodeURIComponent(
+          String(assetId),
+        )}/proposals${query}`;
+
+        const res = await fetch(requestUrl, {
+          credentials: "include",
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`Failed to fetch proposals: ${res.status} ${text}`);
+        }
+        const data = await res.json();
+        if (canUpdate()) {
+          setProposals(Array.isArray(data) ? data : data.proposals || []);
+        }
+      } catch (err: any) {
+        if (canUpdate()) {
+          console.error("Governance fetch error:", err);
+          setErrorMsg(err.message);
+        }
+      } finally {
+        if (canUpdate()) {
+          setLoading(false);
+        }
+      }
+    },
+    [assetId, resolvedProductId],
+  );
 
   useEffect(() => {
-    fetchProposals();
+    let active = true;
+    fetchProposals(() => active);
+    return () => {
+      active = false;
+    };
   }, [fetchProposals]);
 
-  // 🚀 Listen for postMessage events from the /auth/sign iframe
   useEffect(() => {
+    let active = true;
+
     const handleMessage = async (event: MessageEvent) => {
+      if (!active) return;
+      if (
+        typeof window !== "undefined" &&
+        event.origin !== window.location.origin
+      ) {
+        return;
+      }
+      if (
+        signerIframeRef.current?.contentWindow &&
+        event.source !== signerIframeRef.current.contentWindow
+      ) {
+        return;
+      }
+
       try {
         let data = event.data;
         if (typeof data === "string") {
@@ -176,7 +249,7 @@ export const InvestorGovernanceView = ({
           setSignUrl(null);
           setIsVoting(null);
           setActiveProposalId(null);
-          await fetchProposals();
+          await fetchProposals(() => active);
         } else if (data.type === "VOTE_FAILED" || data.type === "TX_FAILED") {
           setSignUrl(null);
           setIsVoting(null);
@@ -188,15 +261,18 @@ export const InvestorGovernanceView = ({
           setSignUrl(null);
           setIsVoting(null);
           setActiveProposalId(null);
-          await fetchProposals();
+          await fetchProposals(() => active);
         }
-      } catch (err) {
+      } catch {
         // Ignore unrelated window postMessages
       }
     };
 
     window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
+    return () => {
+      active = false;
+      window.removeEventListener("message", handleMessage);
+    };
   }, [fetchProposals]);
 
   const castVote = async (onChainProposalId: number, support: boolean) => {
@@ -208,7 +284,8 @@ export const InvestorGovernanceView = ({
     setActiveProposalId(onChainProposalId);
 
     try {
-      // 1. Fetch fresh Privy custom token from backend API
+      const { chainId } = await getRuntimeEndpoints();
+
       const tokenRes = await api.get("/auth/privy-token", {
         withCredentials: true,
       });
@@ -218,7 +295,6 @@ export const InvestorGovernanceView = ({
         throw new Error("Failed to authenticate secure signing session.");
       }
 
-      // 2. Encode governance vote call data
       const iface = new ethers.Interface([
         "function vote(uint256 _proposalId, bool _support) external",
       ]);
@@ -227,20 +303,15 @@ export const InvestorGovernanceView = ({
         support,
       ]);
 
-      const targetChainId = Number(
-        process.env.NEXT_PUBLIC_TARGET_CHAIN_ID || 31337,
-      );
-
       const txPayload = {
         to: govAddress,
         data: callData,
         value: "0x0",
-        chainId: targetChainId,
+        chainId,
       };
 
       const encodedPayload = encodeURIComponent(JSON.stringify({ txPayload }));
 
-      // 3. Construct URL matching the enclave parameters
       let url =
         `/auth/sign` +
         `?proposalId=${onChainProposalId}` +
@@ -258,7 +329,6 @@ export const InvestorGovernanceView = ({
         url += `&token=${encodeURIComponent(token)}`;
       }
 
-      // 4. Open embedded iframe enclave modal
       setSignUrl(url);
     } catch (err: any) {
       console.error("Governance Voting Setup Failed:", err);
@@ -455,7 +525,6 @@ export const InvestorGovernanceView = ({
         </div>
       </div>
 
-      {/* 🚀 Shared Institutional White/Emerald Secure Enclave Iframe Overlay */}
       {signUrl && (
         <div
           style={{
@@ -487,7 +556,6 @@ export const InvestorGovernanceView = ({
               fontFamily: "Plus Jakarta Sans, sans-serif",
             }}
           >
-            {/* Modal Header Bar */}
             <div
               style={{
                 display: "flex",
@@ -550,6 +618,7 @@ export const InvestorGovernanceView = ({
             </div>
 
             <iframe
+              ref={signerIframeRef}
               src={signUrl}
               style={{
                 flex: 1,

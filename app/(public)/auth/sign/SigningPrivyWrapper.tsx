@@ -1,24 +1,101 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { PrivyProvider } from "@privy-io/react-auth";
-import { polygonAmoy } from "viem/chains";
+import { Chain } from "viem";
+import { baseSepolia } from "viem/chains";
+import {
+  resolveRuntimeConfig,
+  RuntimeEnvConfig,
+} from "../../../integrations/lib/runtime-config";
+
+const DEFAULT_LOCAL_RPC =
+  process.env.NEXT_PUBLIC_LOCAL_RPC_URL ||
+  process.env.NEXT_PUBLIC_RPC_URL ||
+  "http://127.0.0.1:8545";
+
+function buildHardhatLocalChain(rpcUrl: string): Chain {
+  return {
+    id: Number(
+      process.env.NEXT_PUBLIC_LOCAL_CHAIN_ID ||
+        process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+        31337,
+    ),
+    name: "Hardhat Local",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: {
+      default: { http: [rpcUrl] },
+      public: { http: [rpcUrl] },
+    },
+  };
+}
 
 export function SigningPrivyWrapper({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const [runtimeCfg, setRuntimeCfg] = useState<RuntimeEnvConfig | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    resolveRuntimeConfig()
+      .then((cfg) => {
+        if (active) setRuntimeCfg(cfg);
+      })
+      .catch(() => {
+        if (active) setRuntimeCfg(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const localRpc =
+    runtimeCfg?.mode === "local" && runtimeCfg.rpcUrl
+      ? runtimeCfg.rpcUrl
+      : DEFAULT_LOCAL_RPC;
+  const hardhatLocal = buildHardhatLocalChain(localRpc);
+
+  const targetChainId =
+    runtimeCfg?.chainId ??
+    Number(
+      process.env.NEXT_PUBLIC_PROD_CHAIN_ID ||
+        process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+        84532,
+    );
+
+  const isLocalEnv =
+    process.env.NEXT_PUBLIC_USE_LOCAL_CHAIN === "true" ||
+    targetChainId === hardhatLocal.id;
+
+  const prodChain: Chain =
+    runtimeCfg?.mode === "production" && runtimeCfg.rpcUrl
+      ? {
+          ...baseSepolia,
+          id: runtimeCfg.chainId || baseSepolia.id,
+          rpcUrls: {
+            ...baseSepolia.rpcUrls,
+            default: { http: [runtimeCfg.rpcUrl] },
+            public: { http: [runtimeCfg.rpcUrl] },
+          },
+        }
+      : baseSepolia;
+
+  const activeDefaultChain = isLocalEnv ? hardhatLocal : prodChain;
+
   return (
     <PrivyProvider
-      appId={process.env.NEXT_PUBLIC_PRIVY_APP_ID!}
+      appId={
+        process.env.NEXT_PUBLIC_PRIVY_APP_ID || "cmphkt3un00gr0ejug58m3k7o"
+      }
       config={{
         appearance: { theme: "dark", accentColor: "#34D399" },
         embeddedWallets: {
           ethereum: { createOnLogin: "users-without-wallets" },
         },
-        defaultChain: polygonAmoy,
-        supportedChains: [polygonAmoy],
+        defaultChain: activeDefaultChain,
+        supportedChains: [prodChain, hardhatLocal],
       }}
     >
       {children}

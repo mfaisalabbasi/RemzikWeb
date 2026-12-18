@@ -3,8 +3,23 @@
 import { useEffect, useState } from "react";
 import styles from "../components/investors/Investor.module.css";
 import { InvestorGrid } from "../components/investors/InvestorGrid";
+import { resolveRuntimeConfig } from "../../../integrations/lib/runtime-config";
 
-// 1. Define the interface to match your Backend and Grid expectations
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
+
 interface Investor {
   id: string;
   name: string;
@@ -13,31 +28,37 @@ interface Investor {
 }
 
 export default function InvestorsPage() {
-  // 2. Explicitly type the state as Investor[] to avoid the 'never[]' error
   const [investors, setInvestors] = useState<Investor[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchInvestors = async () => {
       try {
-        const response = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/admin/investors`,
-          {
-            credentials: "include",
-          },
-        );
+        const apiUrl = await getApiUrl();
+        const response = await fetch(`${apiUrl}/admin/investors`, {
+          credentials: "include",
+        });
         const data = await response.json();
 
-        // 3. Ensure data is an array before setting state
-        setInvestors(Array.isArray(data) ? data : []);
+        if (active) {
+          setInvestors(Array.isArray(data) ? data : []);
+        }
       } catch (error) {
         console.error("Failed to load investors:", error);
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     };
 
     fetchInvestors();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) {
@@ -60,7 +81,6 @@ export default function InvestorsPage() {
       >
         Investor Management
       </h1>
-      {/* 4. Pass the fetched data to the Grid */}
       <InvestorGrid initialData={investors} />
     </div>
   );

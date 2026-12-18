@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   ShieldAlert,
@@ -13,10 +13,17 @@ import {
 import api from "@/app/integrations/lib/axios";
 import styles from "./styles/Dashboard.module.css";
 
-export default function KycAlert({ user }: { user: any }) {
+export default function KycAlert({
+  user,
+  onSubmitted,
+}: {
+  user: any;
+  onSubmitted?: () => void | Promise<void>;
+}) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const activeRef = useRef(true);
 
   const [files, setFiles] = useState<{
     idDocument: File | null;
@@ -27,7 +34,11 @@ export default function KycAlert({ user }: { user: any }) {
   });
 
   useEffect(() => {
+    activeRef.current = true;
     setMounted(true);
+    return () => {
+      activeRef.current = false;
+    };
   }, []);
 
   const kyc = user?.kyc;
@@ -39,23 +50,27 @@ export default function KycAlert({ user }: { user: any }) {
     setIsUploading(true);
     const formData = new FormData();
 
-    // MUST match your SubmitKycDto requirements
     formData.append("fullName", user.fullName || "User");
     formData.append("dob", user.dob || "1990-01-01");
     formData.append("idDocument", files.idDocument);
     formData.append("addressProof", files.addressProof);
 
     try {
-      // POST /kyc/submit as per your KycController
       await api.post("/kyc/submit", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
 
-      window.location.reload();
+      if (!activeRef.current) return;
+      setFiles({ idDocument: null, addressProof: null });
+      setIsModalOpen(false);
+      await onSubmitted?.();
     } catch (err: any) {
-      console.error("KYC Vault Error:", err.response?.data);
-      setIsUploading(false);
-      alert(err.response?.data?.message || "Verification sync failed.");
+      if (activeRef.current) {
+        console.error("KYC Vault Error:", err.response?.data);
+        alert(err.response?.data?.message || "Verification sync failed.");
+      }
+    } finally {
+      if (activeRef.current) setIsUploading(false);
     }
   };
 
@@ -63,7 +78,6 @@ export default function KycAlert({ user }: { user: any }) {
 
   return (
     <>
-      {/* --- INSTITUTIONAL BANNER --- */}
       <div className={styles.alertContainer}>
         <div className={styles.accentLine} />
         <div className={styles.contentWrapper}>
@@ -95,7 +109,6 @@ export default function KycAlert({ user }: { user: any }) {
         </div>
       </div>
 
-      {/* --- SECURE VAULT MODAL (PORTAL) --- */}
       {isModalOpen &&
         createPortal(
           <div
@@ -122,7 +135,6 @@ export default function KycAlert({ user }: { user: any }) {
               </div>
 
               <div className={styles.modalBody}>
-                {/* ID Document Slot */}
                 <div className={styles.fileSlot}>
                   <label className={styles.inputLabel}>
                     1. Government ID (Passport/National ID)
@@ -153,7 +165,6 @@ export default function KycAlert({ user }: { user: any }) {
                   </div>
                 </div>
 
-                {/* Address Slot */}
                 <div className={styles.fileSlot}>
                   <label className={styles.inputLabel}>
                     2. Proof of Residence (Utility Bill)

@@ -1,6 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { resolveRuntimeConfig } from "../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
 
 export const usePartners = () => {
   const [partners, setPartners] = useState<any[]>([]);
@@ -11,12 +18,11 @@ export const usePartners = () => {
   const fetchPartners = async () => {
     setLoading(true);
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/admin/partners`,
-        {
-          credentials: "include",
-        },
-      );
+      const { apiUrl } = await resolveRuntimeConfig();
+      const baseUrl = (apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+      const res = await fetch(`${baseUrl}/admin/partners`, {
+        credentials: "include",
+      });
       const data = await res.json();
       setPartners(Array.isArray(data) ? data : []);
     } catch (error) {

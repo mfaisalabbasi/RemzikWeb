@@ -10,17 +10,24 @@ export default function PortfolioSummary() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchData = async () => {
       try {
         const res = await getDashboardStats();
-        setData(res);
+        if (active) setData(res);
       } catch (err) {
-        console.error("Portfolio Sync Error:", err);
+        if (active) console.error("Portfolio Sync Error:", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
+
     fetchData();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) {

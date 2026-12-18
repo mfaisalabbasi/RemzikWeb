@@ -100,9 +100,12 @@ export default function SubmitAssetModal({
   const [success, setSuccess] = useState("");
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alertRef = useRef<HTMLDivElement | null>(null);
+  const activeRef = useRef(true);
 
   useEffect(() => {
+    activeRef.current = true;
     return () => {
+      activeRef.current = false;
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
       }
@@ -221,17 +224,22 @@ export default function SubmitAssetModal({
         await onSuccess();
       }
 
+      if (!activeRef.current) return;
       setSuccess(
         "Real-estate asset submitted for due diligence. Once approved, you can structure investment products against it.",
       );
       closeTimerRef.current = setTimeout(() => {
-        onClose();
+        if (activeRef.current) onClose();
       }, 1200);
     } catch (err: unknown) {
-      console.error("Asset Submission Error:", err);
-      setError(formatAlertError(err));
+      if (activeRef.current) {
+        console.error("Asset Submission Error:", err);
+        setError(formatAlertError(err));
+      }
     } finally {
-      setSubmitting(false);
+      if (activeRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 

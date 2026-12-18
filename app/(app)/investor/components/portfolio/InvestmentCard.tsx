@@ -4,6 +4,22 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./Portfolio.module.css";
 import { ShieldCheck, ArrowUpRight } from "lucide-react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export enum InvestmentStatus {
   PENDING = "PENDING",
@@ -47,46 +63,54 @@ function normalizeTrancheName(
 
 export default function InvestmentCard({ investment }: InvestmentCardProps) {
   const router = useRouter();
-
-  if (!investment) return null;
-
   const [liveDbStatus, setLiveDbStatus] = useState<string | null>(null);
+  const lockedConfirmedRef = useRef<boolean>(false);
+
+  const investmentId = investment?.id;
+  const rawStatus = String(investment?.status || "")
+    .trim()
+    .toUpperCase();
+
+  if (rawStatus === "CONFIRMED") {
+    lockedConfirmedRef.current = true;
+  }
 
   useEffect(() => {
     let isMounted = true;
-    if (!investment?.id) return;
+    if (!investmentId) return;
 
-    fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/investments/${investment.id}/db-status`,
-      {
-        credentials: "include",
-      },
-    )
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
+    const loadDbStatus = async () => {
+      try {
+        const apiUrl = await getApiUrl();
+        const res = await fetch(
+          `${apiUrl}/investments/${encodeURIComponent(investmentId)}/db-status`,
+          {
+            credentials: "include",
+          },
+        );
+        if (!res.ok) return;
+        const data = await res.json();
         if (isMounted && data?.status) {
           setLiveDbStatus(String(data.status).trim().toUpperCase());
         }
-      })
-      .catch((err) => console.error("Live DB status fetch failed:", err));
+      } catch (err) {
+        if (isMounted) console.error("Live DB status fetch failed:", err);
+      }
+    };
+
+    loadDbStatus();
 
     return () => {
       isMounted = false;
     };
-  }, [investment.id]);
+  }, [investmentId]);
+
+  if (!investment) return null;
 
   const validStatuses = Object.values(InvestmentStatus) as string[];
-  const rawStatus = String(investment.status || "")
-    .trim()
-    .toUpperCase();
   const cleanInvestmentStatus = validStatuses.includes(rawStatus)
     ? rawStatus
     : rawStatus || InvestmentStatus.PENDING;
-
-  const lockedConfirmedRef = useRef<boolean>(rawStatus === "CONFIRMED");
-  if (rawStatus === "CONFIRMED") {
-    lockedConfirmedRef.current = true;
-  }
 
   const propEffectiveStatus = lockedConfirmedRef.current
     ? "CONFIRMED"
@@ -110,7 +134,6 @@ export default function InvestmentCard({ investment }: InvestmentCardProps) {
     trancheName || productName,
   );
 
-  // 🚀 Resolve target asset ID + optional productId query param for navigation
   const targetAssetId = investment.assetId || investment.id;
 
   const handleNavigateToAsset = () => {

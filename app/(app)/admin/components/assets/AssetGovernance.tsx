@@ -4,6 +4,22 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./assets.module.css";
 import Alert from "@/app/integrations/Alert/Alert";
 import { getOrgHeaders } from "@/app/integrations/api/organization";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 interface ProductTranche {
   id: string;
@@ -261,8 +277,9 @@ export const AssetGovernance = ({
 
     setIsProcessing(true);
     try {
+      const apiUrl = await getApiUrl();
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/admin/assets/${asset.id}/status`,
+        `${apiUrl}/admin/assets/${asset.id}/status`,
         {
           method: "PATCH",
           credentials: "include",
@@ -331,8 +348,9 @@ export const AssetGovernance = ({
 
     setIsProcessing(true);
     try {
+      const apiUrl = await getApiUrl();
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/products/${selectedProduct.id}/reviews`,
+        `${apiUrl}/products/${selectedProduct.id}/reviews`,
         {
           method: "PATCH",
           credentials: "include",
@@ -409,10 +427,10 @@ export const AssetGovernance = ({
       return;
     }
 
-    const endpoint = `${process.env.NEXT_PUBLIC_API_URL}/tokenization/products/${selectedProduct.id}`;
-
     setIsProcessing(true);
     try {
+      const apiUrl = await getApiUrl();
+      const endpoint = `${apiUrl}/tokenization/products/${selectedProduct.id}`;
       const response = await fetch(endpoint, {
         method: "POST",
         credentials: "include",
@@ -458,19 +476,17 @@ export const AssetGovernance = ({
 
     setIsProcessing(true);
     try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/governance/${asset.id}/propose`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: jsonHeaders(),
-          body: JSON.stringify({
-            desc: cleanDesc,
-            duration: Math.floor(numericDuration),
-            productId: selectedProduct?.id || null,
-          }),
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const response = await fetch(`${apiUrl}/governance/${asset.id}/propose`, {
+        method: "POST",
+        credentials: "include",
+        headers: jsonHeaders(),
+        body: JSON.stringify({
+          desc: cleanDesc,
+          duration: Math.floor(numericDuration),
+          productId: selectedProduct?.id || null,
+        }),
+      });
       if (response.ok) {
         setFeedbackSuccess("Proposal submitted to blockchain.");
         setProposalDesc("");
@@ -508,8 +524,9 @@ export const AssetGovernance = ({
 
     setIsProcessing(true);
     try {
+      const apiUrl = await getApiUrl();
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/governance/${asset.id}/execute/${numericId}`,
+        `${apiUrl}/governance/${asset.id}/execute/${numericId}`,
         {
           method: "POST",
           credentials: "include",
@@ -555,8 +572,9 @@ export const AssetGovernance = ({
 
     setIsProcessing(true);
     try {
+      const apiUrl = await getApiUrl();
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/governance/${asset.id}/liquidate`,
+        `${apiUrl}/governance/${asset.id}/liquidate`,
         {
           method: "POST",
           credentials: "include",
@@ -1012,143 +1030,118 @@ export const AssetGovernance = ({
         </button>
 
         {isGovernanceActive && (
-          <div
-            style={{
-              ...surfaceCardStyle,
-              marginTop: "16px",
-              backgroundColor: "#ffffff",
-            }}
-          >
-            <div style={fieldLabelStyle}>
-              On-Chain Governance
-              {selectedProduct?.productName
-                ? ` · ${selectedProduct.productName}`
-                : ""}
-            </div>
-
+          <div style={surfaceCardStyle}>
+            <div style={fieldLabelStyle}>Governance Proposal</div>
             <input
               type="text"
-              placeholder="Proposal action (e.g., RENOVATION, BUYOUT)"
+              placeholder="Proposal description"
               value={proposalDesc}
               onChange={(e) => setProposalDesc(e.target.value)}
-              style={{ ...inputStyle, marginBottom: "8px", fontWeight: 500 }}
+              style={{ ...inputStyle, marginBottom: "8px" }}
             />
-
-            <select
-              value={proposalDuration}
-              onChange={(e) => setProposalDuration(e.target.value)}
-              style={{ ...selectStyle, marginBottom: "10px" }}
-            >
-              <option value="3600">Voting Window: 1 Hour (Test)</option>
-              <option value="86400">Voting Window: 24 Hours</option>
-              <option value="604800">Voting Window: 7 Days</option>
-            </select>
-
-            <button
-              type="button"
-              className={styles.btnApprove}
-              style={{
-                width: "100%",
-                borderRadius: "8px",
-                fontWeight: 600,
-                marginBottom: "14px",
-              }}
-              disabled={isProcessing}
-              onClick={createProposal}
-            >
-              Submit Proposal On-Chain
-            </button>
-
-            <div style={fieldLabelStyle}>Execute Passed Proposal</div>
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "92px 1fr",
+                gridTemplateColumns: "1fr auto",
                 gap: "8px",
-                marginBottom: "14px",
+                marginBottom: "10px",
+              }}
+            >
+              <select
+                value={proposalDuration}
+                onChange={(e) => setProposalDuration(e.target.value)}
+                style={selectStyle}
+              >
+                <option value="86400">24 Hours</option>
+                <option value="259200">3 Days</option>
+                <option value="604800">7 Days</option>
+              </select>
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={createProposal}
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: "8px",
+                  border: "none",
+                  backgroundColor: "#0f172a",
+                  color: "#ffffff",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: isProcessing ? "not-allowed" : "pointer",
+                }}
+              >
+                Propose
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr auto",
+                gap: "8px",
+                marginBottom: "10px",
               }}
             >
               <input
                 type="number"
                 min={1}
-                placeholder="ID #"
+                placeholder="Proposal ID to execute"
                 value={proposalIdToExecute}
                 onChange={(e) => setProposalIdToExecute(e.target.value)}
                 style={inputStyle}
               />
               <button
                 type="button"
-                className={styles.btnTokenize}
-                style={{
-                  borderRadius: "8px",
-                  fontWeight: 600,
-                }}
-                disabled={isProcessing || !proposalIdToExecute}
+                disabled={isProcessing}
                 onClick={executeProposal}
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  backgroundColor: "#ffffff",
+                  color: "#0f172a",
+                  fontSize: "12px",
+                  fontWeight: 600,
+                  cursor: isProcessing ? "not-allowed" : "pointer",
+                }}
               >
-                Execute Vote
+                Execute
               </button>
             </div>
 
-            <div
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={triggerEmergencyLiquidation}
               style={{
-                paddingTop: "12px",
-                borderTop: "1px solid #fee2e2",
+                width: "100%",
+                padding: "8px 12px",
+                borderRadius: "8px",
+                border: "1px solid #fecaca",
+                backgroundColor: "#fef2f2",
+                color: "#b91c1c",
+                fontSize: "12px",
+                fontWeight: 600,
+                cursor: isProcessing ? "not-allowed" : "pointer",
               }}
             >
-              <div style={{ ...fieldLabelStyle, color: "#b91c1c" }}>
-                Emergency Circuit Breaker
-              </div>
-              <button
-                type="button"
-                disabled={isProcessing || asset.status === "LIQUIDATED"}
-                onClick={triggerEmergencyLiquidation}
-                style={{
-                  width: "100%",
-                  padding: "9px 12px",
-                  borderRadius: "8px",
-                  border: "1px solid #dc2626",
-                  backgroundColor:
-                    asset.status === "LIQUIDATED" ? "#fef2f2" : "#dc2626",
-                  color: asset.status === "LIQUIDATED" ? "#b91c1c" : "#ffffff",
-                  fontSize: "12px",
-                  fontWeight: 700,
-                  cursor:
-                    isProcessing || asset.status === "LIQUIDATED"
-                      ? "not-allowed"
-                      : "pointer",
-                }}
-              >
-                {asset.status === "LIQUIDATED"
-                  ? "Asset Liquidated"
-                  : "Trigger Emergency Liquidation"}
-              </button>
-            </div>
+              Trigger Emergency Liquidation
+            </button>
           </div>
         )}
-      </div>
 
-      <div className={styles.statusLogSection}>
-        <div style={fieldLabelStyle}>Audit Log Excerpt</div>
-        <div className={styles.logList}>
-          <div className={styles.logItem}>
-            <span>{formattedUpdatedAt}</span>
-            <strong>Status: {asset.status}</strong>
-          </div>
-          {selectedProduct && (
-            <div className={styles.logItem}>
-              <span>Tranche Gates</span>
-              <strong>
-                Legal {legalStatus} · Shariah {shariahStatus}
-              </strong>
-            </div>
-          )}
-          {isGovernanceActive && (
-            <div className={styles.logItem} style={{ color: "#047857" }}>
-              <span>On-Chain</span>
-              <strong>Gov {activeGovernanceAddress.slice(0, 10)}…</strong>
-            </div>
-          )}
+        <div
+          style={{
+            marginTop: "10px",
+            fontSize: "11px",
+            color: "#64748b",
+            display: "flex",
+            justifyContent: "space-between",
+          }}
+        >
+          <span>Last Updated</span>
+          <span>{formattedUpdatedAt}</span>
         </div>
       </div>
     </div>

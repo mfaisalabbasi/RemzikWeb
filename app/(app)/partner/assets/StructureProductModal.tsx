@@ -147,9 +147,12 @@ export default function StructureProductModal({
   const [success, setSuccess] = useState("");
   const alertRef = useRef<HTMLDivElement | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeRef = useRef(true);
 
   useEffect(() => {
+    activeRef.current = true;
     return () => {
+      activeRef.current = false;
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current);
       }
@@ -253,18 +256,23 @@ export default function StructureProductModal({
     try {
       setSubmitting(true);
       await onSaveProduct(payload, existingProduct?.id);
+      if (!activeRef.current) return;
       setSuccess(
         canPublishOffering
           ? "Investment product saved with Legal & Islamic Finance approvals."
           : "Investment product saved in Pending Approval until Legal and Islamic Finance reviews are approved.",
       );
       closeTimerRef.current = setTimeout(() => {
-        onClose();
+        if (activeRef.current) onClose();
       }, 900);
     } catch (err: unknown) {
-      setError(formatProductError(err));
+      if (activeRef.current) {
+        setError(formatProductError(err));
+      }
     } finally {
-      setSubmitting(false);
+      if (activeRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 

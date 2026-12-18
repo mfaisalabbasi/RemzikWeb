@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
+import { useEffect, useState, use, useCallback } from "react";
 import styles from "../../components/investors/Investor.module.css";
 import { InvestorProfileSummary } from "../../components/investors/InvestorProfileSummary";
 import { InvestorDocuments } from "../../components/investors/InvestorDocuments";
@@ -8,6 +8,22 @@ import { InvestorLedger } from "../../components/investors/InvestorLedger";
 import { InvestorGovernance } from "../../components/investors/InvestorGovernance";
 import { InvestorDirectMessage } from "../../components/investors/InvestorDirectMessage";
 import { InvestorRecoverySection } from "../../components/investors/InvestorRecoverySection";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export default function InvestorDetailPage({
   params,
@@ -20,14 +36,12 @@ export default function InvestorDetailPage({
   const [investor, setInvestor] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchDetails = async () => {
+  const fetchDetails = useCallback(async () => {
     try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/admin/investors/${investorId}`,
-        {
-          credentials: "include",
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const response = await fetch(`${apiUrl}/admin/investors/${investorId}`, {
+        credentials: "include",
+      });
       const data = await response.json();
       setInvestor(data);
     } catch (error) {
@@ -35,11 +49,11 @@ export default function InvestorDetailPage({
     } finally {
       setLoading(false);
     }
-  };
+  }, [investorId]);
 
   useEffect(() => {
     if (investorId) fetchDetails();
-  }, [investorId]);
+  }, [investorId, fetchDetails]);
 
   if (loading)
     return (
@@ -68,7 +82,6 @@ export default function InvestorDetailPage({
       className={styles.investorPage}
       style={{ maxWidth: "1200px", margin: "0 auto", padding: "2rem" }}
     >
-      {/* Header Section */}
       <div className={styles.headerSection}>
         <div>
           <h1
@@ -115,7 +128,6 @@ export default function InvestorDetailPage({
         >
           <InvestorLedger ledger={investor.ledger} />
           <InvestorDocuments documents={investor.documents} />
-          {/* Investor Specific Recovery Section */}
           <InvestorRecoverySection
             recoveries={investor.recoveryRequests || []}
             onRefresh={fetchDetails}

@@ -10,16 +10,22 @@ export default function KPICards() {
   const [data, setData] = useState<any>(null);
 
   useEffect(() => {
+    let active = true;
+
     const fetchStats = async () => {
       try {
         const res = await getDashboardStats();
-        setData(res);
+        if (active) setData(res);
       } catch (err) {
-        console.error("KPI Fetch Error:", err);
+        if (active) console.error("KPI Fetch Error:", err);
       }
     };
 
     fetchStats();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (!data) {

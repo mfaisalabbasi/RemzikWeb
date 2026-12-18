@@ -1,6 +1,7 @@
 "use client";
 
 import styles from "./styles/FundingCard.module.css";
+import { formatCurrency } from "@/app/integrations/utils/currency";
 
 interface Props {
   asset: string;
@@ -92,19 +93,19 @@ export default function FundingCard({
         <div className={styles.statBox}>
           <span className={styles.label}>Target Capital</span>
           <span className={styles.val}>
-            {currency} {safeTarget.toLocaleString()}
+            {formatCurrency(safeTarget, currency)}
           </span>
         </div>
         <div className={styles.statBox}>
           <span className={styles.label}>Confirmed Raised</span>
           <span className={styles.val} style={{ color: "#059669" }}>
-            {currency} {confirmedRaised.toLocaleString()}
+            {formatCurrency(confirmedRaised, currency)}
           </span>
         </div>
         <div className={styles.statBox}>
           <span className={styles.label}>Pending Settlement</span>
           <span className={styles.val} style={{ color: "#d97706" }}>
-            {currency} {pending.toLocaleString()}
+            {formatCurrency(pending, currency)}
           </span>
         </div>
         <div className={styles.statBox}>

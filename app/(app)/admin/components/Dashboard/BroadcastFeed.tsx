@@ -4,9 +4,22 @@ import React, { useEffect, useState } from "react";
 import { Megaphone, Send, Users, ShieldCheck, Globe } from "lucide-react";
 import styles from "./Dashbaord.module.css";
 import { getBroadcasts, postBroadcast } from "@/app/integrations/api/admin";
-import { io } from "socket.io-client";
+import { io, Socket } from "socket.io-client";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
 
-// Fintech-grade Type Definition
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+function toSocketOrigin(apiUrl: string): string {
+  return (
+    apiUrl.replace(/\/api\/?$/, "").replace(/\/+$/, "") ||
+    "http://localhost:4000"
+  );
+}
+
 interface BroadcastMessage {
   id?: string;
   title: string;
@@ -16,12 +29,10 @@ interface BroadcastMessage {
 }
 
 export const BroadcastFeed = () => {
-  // Fixed: Explicitly typed as an array of BroadcastMessage to avoid 'never[]' error
   const [messages, setMessages] = useState<BroadcastMessage[]>([]);
   const [isSending, setIsSending] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Form State
   const [newMsg, setNewMsg] = useState({
     title: "",
     message: "",
@@ -29,29 +40,51 @@ export const BroadcastFeed = () => {
   });
 
   useEffect(() => {
-    // 1. Initial Load of History
+    let active = true;
+    let socket: Socket | null = null;
+
     const loadHistory = async () => {
       try {
         const data = await getBroadcasts();
-        setMessages(data);
+        if (active) setMessages(Array.isArray(data) ? data : []);
       } catch (err) {
         console.error("Broadcast load failed", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
+
+    const connectSocket = async () => {
+      let origin = toSocketOrigin(DEFAULT_API_URL);
+      try {
+        const cfg = await resolveRuntimeConfig();
+        if (cfg.apiUrl) {
+          origin = toSocketOrigin(cfg.apiUrl);
+        }
+      } catch {
+        // Fallback to DEFAULT_API_URL origin
+      }
+
+      if (!active) return;
+
+      socket = io(`${origin}/notifications`, {
+        withCredentials: true,
+      });
+
+      socket.on("broadcast:general", (payload: BroadcastMessage) => {
+        if (!active) return;
+        setMessages((prev) => [payload, ...prev].slice(0, 10));
+      });
+    };
+
     loadHistory();
-
-    // 2. Real-time Socket Connection
-    const socket = io("http://localhost:4000/notifications");
-
-    // Fixed: Added typing to the socket payload
-    socket.on("broadcast:general", (payload: BroadcastMessage) => {
-      setMessages((prev) => [payload, ...prev].slice(0, 10));
-    });
+    connectSocket();
 
     return () => {
-      socket.disconnect();
+      active = false;
+      if (socket) {
+        socket.disconnect();
+      }
     };
   }, []);
 
@@ -62,7 +95,7 @@ export const BroadcastFeed = () => {
     setIsSending(true);
     try {
       await postBroadcast(newMsg);
-      setNewMsg({ title: "", message: "", target: "ALL" }); // Reset form
+      setNewMsg({ title: "", message: "", target: "ALL" });
     } catch (err) {
       alert("Failed to broadcast message");
     } finally {
@@ -102,7 +135,6 @@ export const BroadcastFeed = () => {
         )}
       </div>
 
-      {/* MESSAGE FEED LIST */}
       <div
         style={{
           flex: 1,
@@ -175,7 +207,6 @@ export const BroadcastFeed = () => {
         ))}
       </div>
 
-      {/* QUICK COMPOSE SECTION */}
       <div
         style={{
           background: "#f8fafc",

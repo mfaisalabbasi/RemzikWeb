@@ -1,10 +1,23 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { resolveRuntimeConfig } from "../../integrations/lib/runtime-config";
 
-/**
- * ✅ Generic Fetcher
- */
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
+
 const fetcher = async (path: string) => {
-  const res = await fetch(`${API_URL}${path}`, {
+  const apiUrl = await getApiUrl();
+  const res = await fetch(`${apiUrl}${path}`, {
     method: "GET",
     credentials: "include",
     cache: "no-store",
@@ -18,12 +31,9 @@ const fetcher = async (path: string) => {
   return res.json();
 };
 
-/**
- * ✅ WALLET API EXPORTS
- */
-
 export const getWalletData = async () => {
-  const res = await fetch(`${API_URL}/wallet/me?t=${Date.now()}`, {
+  const apiUrl = await getApiUrl();
+  const res = await fetch(`${apiUrl}/wallet/me?t=${Date.now()}`, {
     method: "GET",
     credentials: "include",
     cache: "no-store",
@@ -45,7 +55,8 @@ export const getWalletData = async () => {
 };
 
 export const getWalletTransactions = async () => {
-  const res = await fetch(`${API_URL}/wallet/transactions?t=${Date.now()}`, {
+  const apiUrl = await getApiUrl();
+  const res = await fetch(`${apiUrl}/wallet/transactions?t=${Date.now()}`, {
     method: "GET",
     credentials: "include",
     cache: "no-store",
@@ -55,10 +66,6 @@ export const getWalletTransactions = async () => {
   if (!res.ok) throw new Error("Failed to fetch transactions");
   return res.json();
 };
-
-/**
- * ✅ PARTNER & ASSET API EXPORTS
- */
 
 export const getPartnerKPI = async () => {
   return fetcher("/assets/partner/kpi");
@@ -77,7 +84,6 @@ export const getPerformance = async () => {
 };
 
 export const getRecentActivity = async () => {
-  // Currently mocked until Transaction module is integrated
   return [
     {
       investorName: "Omar Al-Farsi",

@@ -1,7 +1,5 @@
-import axios from "axios";
+import api from "../lib/axios";
 import { getOrgHeaders } from "./organization";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
 function partnerDocConfig(extraHeaders?: Record<string, string>) {
   return {
@@ -13,18 +11,12 @@ function partnerDocConfig(extraHeaders?: Record<string, string>) {
   };
 }
 
-/**
- * Uploads Business Documents to the backend.
- * Path: /partners/verify-business
- */
 export const uploadBusinessDocs = async (formData: FormData) => {
   try {
-    const response = await axios.post(
-      `${API_URL}/partners/verify-business`,
+    const response = await api.post(
+      "/partners/verify-business",
       formData,
-      partnerDocConfig({
-        "Content-Type": "multipart/form-data",
-      }),
+      partnerDocConfig(),
     );
     return response.data;
   } catch (error: any) {
@@ -38,17 +30,13 @@ export const uploadBusinessDocs = async (formData: FormData) => {
   }
 };
 
-/**
- * Fetches the current business profile status
- * Path: /partners/business-profile
- */
 export const getBusinessProfileStatus = async () => {
   try {
-    const response = await axios.get(
-      `${API_URL}/partners/business-profile`,
+    const response = await api.get(
+      "/partners/business-profile",
       partnerDocConfig(),
     );
-    return response.data; // Expected: { status, hasCr, hasTax }
+    return response.data;
   } catch (error) {
     console.error("Status fetch error:", error);
     return { status: "UNVERIFIED" };

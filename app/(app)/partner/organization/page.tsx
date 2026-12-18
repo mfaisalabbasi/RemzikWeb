@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createOrganization,
   getMyOrganization,
@@ -76,7 +76,8 @@ const ROLE_SCOPE_NOTES: Record<OrganizationRole, string> = {
 
 function escapeCsvField(value: unknown): string {
   const str = String(value ?? "");
-  return `"${str.replace(/"/g, '""')}"`;
+  const safeStr = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safeStr.replace(/"/g, '""')}"`;
 }
 
 function getVerificationBadgeStyle(status: string): {
@@ -136,6 +137,14 @@ function clearClientSessionAndRedirectToLogin() {
 
 export default function PartnerOrganizationPage() {
   const { showAlert } = useAlert();
+  const activeRef = useRef(true);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -171,33 +180,39 @@ export default function PartnerOrganizationPage() {
   }, [orgData?.currentRole]);
 
   const loadAuditTrail = useCallback(async (showSpinner = false) => {
-    if (showSpinner) setRefreshingAudit(true);
-    setAuditForbidden(false);
+    if (showSpinner && activeRef.current) setRefreshingAudit(true);
+    if (activeRef.current) setAuditForbidden(false);
     try {
       const logs = await getOrganizationAuditLogs(100);
+      if (!activeRef.current) return;
       setAuditLogs(Array.isArray(logs) ? logs : []);
     } catch (err: any) {
+      if (!activeRef.current) return;
       setAuditLogs([]);
       if (err?.response?.status === 403) {
         setAuditForbidden(true);
       }
     } finally {
-      if (showSpinner) setRefreshingAudit(false);
+      if (showSpinner && activeRef.current) setRefreshingAudit(false);
     }
   }, []);
 
   const loadOrganization = useCallback(
     async (opts?: { silent?: boolean }) => {
-      if (!opts?.silent) {
+      if (!opts?.silent && activeRef.current) {
         setLoading(true);
       }
-      setLoadError(null);
-      setAuditForbidden(false);
+      if (activeRef.current) {
+        setLoadError(null);
+        setAuditForbidden(false);
+      }
       try {
         const [me, context] = await Promise.all([
           getMyOrganization(),
           getOrganizationContext().catch(() => null),
         ]);
+        if (!activeRef.current) return;
+
         setOrgData(me);
         setCanCreateOrganization(
           Boolean((context as any)?.canCreateOrganization),
@@ -221,6 +236,7 @@ export default function PartnerOrganizationPage() {
               ? loadAuditTrail(false)
               : Promise.resolve(),
           ]);
+          if (!activeRef.current) return;
           setMembers(Array.isArray(memberList) ? memberList : []);
         } else {
           setStoredOrganizationId(null);
@@ -237,6 +253,7 @@ export default function PartnerOrganizationPage() {
           setAuditLogs([]);
         }
       } catch (err: any) {
+        if (!activeRef.current) return;
         if (err?.response?.status === 401 || err?.response?.status === 403) {
           clearClientSessionAndRedirectToLogin();
           return;
@@ -247,7 +264,7 @@ export default function PartnerOrganizationPage() {
         setLoadError(message);
         showAlert("error", message);
       } finally {
-        if (!opts?.silent) {
+        if (!opts?.silent && activeRef.current) {
           setLoading(false);
         }
       }
@@ -300,16 +317,20 @@ export default function PartnerOrganizationPage() {
     setStoredOrganizationId(nextOrgId);
     try {
       await selectOrganizationContext(nextOrgId);
+      if (!activeRef.current) return;
       showAlert("success", "Switched active organization context.");
       await loadOrganization({ silent: true });
+      if (!activeRef.current) return;
       emitOrgContextChanged();
     } catch (err: any) {
-      showAlert(
-        "error",
-        err?.response?.data?.message || "Unable to switch organization.",
-      );
+      if (activeRef.current) {
+        showAlert(
+          "error",
+          err?.response?.data?.message || "Unable to switch organization.",
+        );
+      }
     } finally {
-      setSwitchingOrg(false);
+      if (activeRef.current) setSwitchingOrg(false);
     }
   };
 
@@ -323,6 +344,7 @@ export default function PartnerOrganizationPage() {
     setLeavingOrg(true);
     try {
       const result = await leaveOrganization();
+      if (!activeRef.current) return;
       setStoredOrganizationId(result?.nextOrganizationId ?? null);
 
       if ((result as any)?.accountDeactivated) {
@@ -341,14 +363,17 @@ export default function PartnerOrganizationPage() {
           : "Left organization. Your active organization context has been cleared.",
       );
       await loadOrganization({ silent: true });
+      if (!activeRef.current) return;
       emitOrgContextChanged();
     } catch (err: any) {
-      showAlert(
-        "error",
-        err?.response?.data?.message || "Unable to leave organization.",
-      );
+      if (activeRef.current) {
+        showAlert(
+          "error",
+          err?.response?.data?.message || "Unable to leave organization.",
+        );
+      }
     } finally {
-      setLeavingOrg(false);
+      if (activeRef.current) setLeavingOrg(false);
     }
   };
 
@@ -391,7 +416,7 @@ export default function PartnerOrganizationPage() {
     link.href = url;
     link.download = `${orgSlug}-audit-trail.csv`;
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleSaveOrg = async (e: React.FormEvent) => {
@@ -429,6 +454,7 @@ export default function PartnerOrganizationPage() {
 
       if (!hasOrg) {
         const created = await createOrganization(payload);
+        if (!activeRef.current) return;
         const createdId =
           (created as any)?.organization?.id || (created as any)?.id;
         if (createdId) {
@@ -437,18 +463,22 @@ export default function PartnerOrganizationPage() {
         showAlert("success", "Institutional organization created.");
       } else {
         await updateOrganization(payload);
+        if (!activeRef.current) return;
         showAlert("success", "Organization details updated.");
       }
 
       await loadOrganization({ silent: true });
+      if (!activeRef.current) return;
       emitOrgContextChanged();
     } catch (err: any) {
-      showAlert(
-        "error",
-        err?.response?.data?.message || "Failed to save organization.",
-      );
+      if (activeRef.current) {
+        showAlert(
+          "error",
+          err?.response?.data?.message || "Failed to save organization.",
+        );
+      }
     } finally {
-      setSavingOrg(false);
+      if (activeRef.current) setSavingOrg(false);
     }
   };
 
@@ -468,16 +498,19 @@ export default function PartnerOrganizationPage() {
         email: cleanEmail,
         role: inviteRole,
       });
+      if (!activeRef.current) return;
       setInviteEmail("");
       showAlert("success", `Invitation sent to ${cleanEmail}.`);
       await loadOrganization({ silent: true });
     } catch (err: any) {
-      showAlert(
-        "error",
-        err?.response?.data?.message || "Failed to invite team member.",
-      );
+      if (activeRef.current) {
+        showAlert(
+          "error",
+          err?.response?.data?.message || "Failed to invite team member.",
+        );
+      }
     } finally {
-      setInviting(false);
+      if (activeRef.current) setInviting(false);
     }
   };
 
@@ -486,15 +519,18 @@ export default function PartnerOrganizationPage() {
     setBusyMemberId(member.id);
     try {
       await resendOrganizationInvitation(member.pendingInvitationId);
+      if (!activeRef.current) return;
       showAlert("success", `Invitation resent to ${member.email}.`);
       await loadOrganization({ silent: true });
     } catch (err: any) {
-      showAlert(
-        "error",
-        err?.response?.data?.message || "Unable to resend invitation.",
-      );
+      if (activeRef.current) {
+        showAlert(
+          "error",
+          err?.response?.data?.message || "Unable to resend invitation.",
+        );
+      }
     } finally {
-      setBusyMemberId(null);
+      if (activeRef.current) setBusyMemberId(null);
     }
   };
 
@@ -503,15 +539,18 @@ export default function PartnerOrganizationPage() {
     setBusyMemberId(member.id);
     try {
       await revokeOrganizationInvitation(member.pendingInvitationId);
+      if (!activeRef.current) return;
       showAlert("success", `Invitation revoked for ${member.email}.`);
       await loadOrganization({ silent: true });
     } catch (err: any) {
-      showAlert(
-        "error",
-        err?.response?.data?.message || "Unable to revoke invitation.",
-      );
+      if (activeRef.current) {
+        showAlert(
+          "error",
+          err?.response?.data?.message || "Unable to revoke invitation.",
+        );
+      }
     } finally {
-      setBusyMemberId(null);
+      if (activeRef.current) setBusyMemberId(null);
     }
   };
 
@@ -520,15 +559,18 @@ export default function PartnerOrganizationPage() {
     setBusyMemberId(memberId);
     try {
       await updateOrganizationMemberRole(memberId, role);
+      if (!activeRef.current) return;
       showAlert("success", "Member role updated.");
       await loadOrganization({ silent: true });
     } catch (err: any) {
-      showAlert(
-        "error",
-        err?.response?.data?.message || "Unable to update member role.",
-      );
+      if (activeRef.current) {
+        showAlert(
+          "error",
+          err?.response?.data?.message || "Unable to update member role.",
+        );
+      }
     } finally {
-      setBusyMemberId(null);
+      if (activeRef.current) setBusyMemberId(null);
     }
   };
 
@@ -540,15 +582,18 @@ export default function PartnerOrganizationPage() {
     setBusyMemberId(memberId);
     try {
       await updateOrganizationMemberStatus(memberId, status);
+      if (!activeRef.current) return;
       showAlert("success", "Member status updated.");
       await loadOrganization({ silent: true });
     } catch (err: any) {
-      showAlert(
-        "error",
-        err?.response?.data?.message || "Unable to update member status.",
-      );
+      if (activeRef.current) {
+        showAlert(
+          "error",
+          err?.response?.data?.message || "Unable to update member status.",
+        );
+      }
     } finally {
-      setBusyMemberId(null);
+      if (activeRef.current) setBusyMemberId(null);
     }
   };
 

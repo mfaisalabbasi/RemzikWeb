@@ -1,8 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./Dashbaord.module.css";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 const TERMINAL_STATUSES = ["COMPLETED", "REJECTED"];
 
@@ -12,20 +28,14 @@ export function RecoveryApprovalQueue() {
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
 
-  useEffect(() => {
-    fetchPendingRecoveries();
-  }, []);
-
-  const fetchPendingRecoveries = async () => {
+  const fetchPendingRecoveries = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/recovery/admin/all`,
-        {
-          credentials: "include",
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/recovery/admin/all`, {
+        credentials: "include",
+      });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData?.message || "Failed to load recovery queue");
@@ -41,7 +51,11 @@ export function RecoveryApprovalQueue() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchPendingRecoveries();
+  }, [fetchPendingRecoveries]);
 
   const handleViewInvestor = (targetId?: string) => {
     if (!targetId) {

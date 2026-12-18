@@ -34,7 +34,6 @@ export default function InvestmentPanel({
   const [showSuccess, setShowSuccess] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [amountInvested, setAmountInvested] = useState(0);
-  const [loading, setLoading] = useState(false);
   const [userBalance, setUserBalance] = useState<number | null>(null);
   const [lastInvestmentId, setLastInvestmentId] = useState<string | null>(null);
 
@@ -44,24 +43,34 @@ export default function InvestmentPanel({
   const projectedProfit = (min * (roi / 100) * (tenure / 12)).toFixed(0);
 
   useEffect(() => {
+    let active = true;
+
     const fetchBalance = async () => {
       try {
         const balanceData = await investApi.getWalletBalance();
-        setUserBalance(balanceData.availableBalance);
+        if (active) {
+          setUserBalance(balanceData?.availableBalance ?? null);
+        }
       } catch (err) {
-        console.error("Data fetch error:", err);
+        if (active) console.error("Data fetch error:", err);
       }
     };
+
     fetchBalance();
+
+    return () => {
+      active = false;
+    };
   }, [assetId]);
 
-  // Unified Polling mechanism for on-chain status verification using investApi
   useEffect(() => {
     if (!isProcessing || !lastInvestmentId) return;
+    let active = true;
 
     const interval = setInterval(async () => {
       try {
         const data = await investApi.checkInvestmentStatus(lastInvestmentId);
+        if (!active) return;
 
         if (data.status === "CONFIRMED") {
           setIsProcessing(false);
@@ -79,11 +88,14 @@ export default function InvestmentPanel({
           clearInterval(interval);
         }
       } catch (err) {
-        console.error("Polling error:", err);
+        if (active) console.error("Polling error:", err);
       }
     }, 3000);
 
-    return () => clearInterval(interval);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, [isProcessing, lastInvestmentId, showAlert]);
 
   const handleInvestSubmit = async (
@@ -207,9 +219,9 @@ export default function InvestmentPanel({
         <button
           className={styles.ctaBtn}
           onClick={() => setShowModal(true)}
-          disabled={loading || isProcessing || isBalanceLow || !isTrancheReady}
+          disabled={isProcessing || isBalanceLow || !isTrancheReady}
         >
-          {loading || isProcessing
+          {isProcessing
             ? "Syncing with Chain..."
             : !isTrancheReady
               ? "Awaiting Tokenization"

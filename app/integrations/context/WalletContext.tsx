@@ -3,7 +3,14 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { useWallets, usePrivy } from "@privy-io/react-auth";
 import { BrowserProvider } from "ethers";
-import api from "@/app/integrations/lib/axios"; // Adjust path to your axios instance
+import api from "@/app/integrations/lib/axios";
+import { resolveRuntimeConfig } from "../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
 
 interface WalletContextType {
   userProfile: any | null;
@@ -28,7 +35,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
   const [loading, setLoading] = useState<boolean>(true);
 
-  // 🚀 Auto-sync Privy custom token on mount (Mobile Parity Bridge)
   useEffect(() => {
     if (!ready || authenticated) return;
 
@@ -54,11 +60,21 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const fetchProfile = async () => {
     try {
+      let resolvedApiUrl = DEFAULT_API_URL;
+      try {
+        const cfg = await resolveRuntimeConfig();
+        if (cfg.apiUrl) {
+          resolvedApiUrl = cfg.apiUrl.replace(/\/+$/, "");
+        }
+      } catch {
+        resolvedApiUrl = DEFAULT_API_URL;
+      }
+
       const [authRes, investorRes] = await Promise.all([
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/me`, {
+        fetch(`${resolvedApiUrl}/auth/me`, {
           credentials: "include",
         }),
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/investors/me`, {
+        fetch(`${resolvedApiUrl}/investors/me`, {
           credentials: "include",
         }).catch(() => null),
       ]);
@@ -95,7 +111,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [ready, authenticated, wallets.length]);
 
   const getVerifiedSigner = async (overrideTargetAddress?: string) => {
-    // 1. Ensure we have active wallets, or try one more quick sync if empty
     let activeWallets = wallets;
     if (
       activeWallets.length === 0 &&

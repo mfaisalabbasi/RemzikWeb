@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import styles from "../components/wallet/Wallet.module.css";
 import WalletSummary from "../components/wallet/WalletSummary";
 import WalletActions from "../components/wallet/WalletActions";
@@ -23,14 +23,27 @@ export default function PartnerWalletPage() {
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const activeRef = useRef(true);
+  const inFlightRef = useRef(false);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
 
   const loadData = useCallback(async (isBackground = false) => {
-    if (!isBackground) setLoading(true);
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    if (!isBackground && activeRef.current) setLoading(true);
     try {
       const [walletRes, transRes] = await Promise.all([
         getWalletData(),
         getWalletTransactions(),
       ]);
+
+      if (!activeRef.current) return;
 
       const resolvedCurrency = String((walletRes as any)?.currency || "SAR");
 
@@ -49,17 +62,20 @@ export default function PartnerWalletPage() {
       setWallet(safeWallet);
       setTransactions(Array.isArray(transRes) ? transRes : []);
     } catch (err) {
-      console.error("Ledger synchronization error:", err);
+      if (activeRef.current) {
+        console.error("Ledger synchronization error:", err);
+      }
     } finally {
-      if (!isBackground) setLoading(false);
+      inFlightRef.current = false;
+      if (!isBackground && activeRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadData(false);
+    void loadData(false);
 
     const intervalId = setInterval(() => {
-      loadData(true);
+      void loadData(true);
     }, 10000);
 
     return () => clearInterval(intervalId);
@@ -98,7 +114,7 @@ export default function PartnerWalletPage() {
       )}
 
       <WalletActions
-        onRefresh={() => loadData(false)}
+        onRefresh={() => void loadData(false)}
         role="PARTNER"
         currency={activeCurrency}
         availableBalance={wallet?.availableBalance ?? 0}

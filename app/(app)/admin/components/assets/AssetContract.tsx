@@ -1,7 +1,8 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import styles from "./assets.module.css";
 import { ShieldCheck, Copy, ExternalLink, Cpu } from "lucide-react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
 
 interface AssetContractProps {
   asset: any;
@@ -9,13 +10,40 @@ interface AssetContractProps {
 
 export const AssetContract = ({ asset }: AssetContractProps) => {
   const [copied, setCopied] = useState(false);
+  const [explorerBaseUrl, setExplorerBaseUrl] = useState<string>(
+    "https://sepolia.basescan.org",
+  );
 
-  // Logic: If tokenized, show the Token ID as the Registry Hash
-  // Otherwise, show the internal Asset UUID as a "Pending" hash
+  useEffect(() => {
+    let active = true;
+    resolveRuntimeConfig()
+      .then((cfg) => {
+        if (!active) return;
+        if (cfg.mode === "local" || cfg.chainId === 31337) {
+          setExplorerBaseUrl("");
+        } else {
+          setExplorerBaseUrl("https://sepolia.basescan.org");
+        }
+      })
+      .catch(() => {
+        if (active) setExplorerBaseUrl("https://sepolia.basescan.org");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const registryHash = asset.token
     ? `TRX-${asset.token.id.slice(0, 8).toUpperCase()}`
     : `REG-${asset.id.slice(0, 8).toUpperCase()}`;
   const isLive = !!asset.token;
+
+  const contractOrTokenAddress =
+    asset.token?.contractAddress || asset.contractAddress || "";
+  const explorerHref =
+    explorerBaseUrl && contractOrTokenAddress
+      ? `${explorerBaseUrl}/address/${contractOrTokenAddress}`
+      : explorerBaseUrl || "#";
 
   const handleCopy = () => {
     navigator.clipboard.writeText(registryHash);
@@ -55,7 +83,12 @@ export const AssetContract = ({ asset }: AssetContractProps) => {
             <ShieldCheck size={14} />
             <span>Immutable Ledger</span>
           </div>
-          <a href="#" className={styles.explorerLink}>
+          <a
+            href={explorerHref}
+            target={explorerBaseUrl ? "_blank" : undefined}
+            rel={explorerBaseUrl ? "noopener noreferrer" : undefined}
+            className={styles.explorerLink}
+          >
             Explorer <ExternalLink size={12} />
           </a>
         </div>

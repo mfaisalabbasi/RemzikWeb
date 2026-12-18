@@ -11,6 +11,10 @@ import {
   Suspense,
 } from "react";
 import { SigningPrivyWrapper } from "./SigningPrivyWrapper";
+import {
+  resolveRuntimeConfig,
+  RuntimeEnvConfig,
+} from "../../../integrations/lib/runtime-config";
 
 type SignStatus = "idle" | "signing" | "success" | "error";
 
@@ -30,9 +34,16 @@ interface MultiStepPayload {
   expectedVaultAddress?: string;
 }
 
-const TARGET_CHAIN_ID = Number(
-  process.env.NEXT_PUBLIC_TARGET_CHAIN_ID || 31337,
+const DEFAULT_LOCAL_CHAIN_ID = Number(
+  process.env.NEXT_PUBLIC_LOCAL_CHAIN_ID ||
+    process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+    31337,
 );
+
+const DEFAULT_LOCAL_RPC =
+  process.env.NEXT_PUBLIC_LOCAL_RPC_URL ||
+  process.env.NEXT_PUBLIC_RPC_URL ||
+  "http://127.0.0.1:8545";
 
 const DEFAULT_CLAIM_CONTRACT =
   process.env.NEXT_PUBLIC_CLAIM_CONTRACT_ADDRESS ||
@@ -70,11 +81,21 @@ function normalizeChainId(value?: number | string | null): number | null {
   if (value === undefined || value === null || value === "") {
     return null;
   }
-  const numeric = typeof value === "number" ? value : Number(value);
+  if (typeof value === "number") {
+    return Number.isInteger(value) && value > 0 ? value : null;
+  }
+  const trimmed = value.trim();
+  const numeric =
+    trimmed.startsWith("0x") || trimmed.startsWith("0X")
+      ? Number.parseInt(trimmed, 16)
+      : Number(trimmed);
   return Number.isInteger(numeric) && numeric > 0 ? numeric : null;
 }
 
-function decodePayload(encoded: string): MultiStepPayload {
+function decodePayload(
+  encoded: string,
+  expectedChainId: number,
+): MultiStepPayload {
   const cleanEncoded = decodeURIComponent(encoded).replace(/^["']|["']$/g, "");
   let decodedString = cleanEncoded;
 
@@ -131,9 +152,9 @@ function decodePayload(encoded: string): MultiStepPayload {
   if (txPayload.chainId !== undefined && chainId === null) {
     throw new Error("Invalid transaction chain ID.");
   }
-  if (chainId !== null && chainId !== TARGET_CHAIN_ID) {
+  if (chainId !== null && chainId !== expectedChainId) {
     throw new Error(
-      `Wrong blockchain network. Expected chain ${TARGET_CHAIN_ID}.`,
+      `Wrong blockchain network. Expected chain ${expectedChainId}, got ${chainId}.`,
     );
   }
 
@@ -152,6 +173,8 @@ function SecureSignPageContent() {
   const { ready, authenticated, login } = privy;
   const { wallets } = useWallets();
 
+  const [runtimeCfg, setRuntimeCfg] = useState<RuntimeEnvConfig | null>(null);
+  const [isLoadingRuntimeCfg, setIsLoadingRuntimeCfg] = useState(true);
   const [status, setStatus] = useState<SignStatus>("idle");
   const [statusMessage, setStatusMessage] = useState(
     "Review your transaction before authorizing.",
@@ -165,6 +188,33 @@ function SecureSignPageContent() {
 
   const hasAutoStartedRef = useRef(false);
   const authAttemptedRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    resolveRuntimeConfig()
+      .then((cfg) => {
+        if (active) setRuntimeCfg(cfg);
+      })
+      .catch(() => {
+        if (active) setRuntimeCfg(null);
+      })
+      .finally(() => {
+        if (active) setIsLoadingRuntimeCfg(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const targetChainId =
+    normalizeChainId(runtimeCfg?.chainId) ??
+    normalizeChainId(
+      process.env.NEXT_PUBLIC_PROD_CHAIN_ID ||
+        process.env.NEXT_PUBLIC_TARGET_CHAIN_ID,
+    ) ??
+    DEFAULT_LOCAL_CHAIN_ID;
+
+  const activeRpcUrl = runtimeCfg?.rpcUrl || DEFAULT_LOCAL_RPC;
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -236,12 +286,14 @@ function SecureSignPageContent() {
   }, [token, ready, privy]);
 
   useEffect(() => {
+    if (isLoadingRuntimeCfg) return;
+
     let cancelled = false;
     setIsLoadingPayload(true);
 
     if (encodedPayload) {
       try {
-        const payload = decodePayload(encodedPayload);
+        const payload = decodePayload(encodedPayload, targetChainId);
         if (!cancelled) {
           setParsedPayload(payload);
           setErrorMessage("");
@@ -287,7 +339,7 @@ function SecureSignPageContent() {
           txPayload: {
             to: resolvedContract,
             data: calldata,
-            chainId: TARGET_CHAIN_ID,
+            chainId: targetChainId,
             value: "0",
           },
         });
@@ -309,7 +361,14 @@ function SecureSignPageContent() {
     return () => {
       cancelled = true;
     };
-  }, [encodedPayload, isClaimFlow, sessionId, contractAddressParam]);
+  }, [
+    isLoadingRuntimeCfg,
+    encodedPayload,
+    isClaimFlow,
+    sessionId,
+    contractAddressParam,
+    targetChainId,
+  ]);
 
   const displayAddress = useMemo(() => {
     if (expectedWalletAddress) return expectedWalletAddress;
@@ -414,8 +473,10 @@ function SecureSignPageContent() {
       console.warn("⚠️ Provider resolution attempt:", e);
     }
 
-    if (!provider && ALLOW_DEV_RPC_IMPERSONATION) {
-      const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || "http://127.0.0.1:8545";
+    const isDevImpersonation = !provider && ALLOW_DEV_RPC_IMPERSONATION;
+
+    if (isDevImpersonation) {
+      const rpcUrl = activeRpcUrl || DEFAULT_LOCAL_RPC;
 
       provider = {
         request: async ({
@@ -549,6 +610,19 @@ function SecureSignPageContent() {
             : "investmentId";
 
     try {
+      if (!isDevImpersonation) {
+        setStatusMessage("Verifying blockchain network...");
+        const expectedHex = `0x${targetChainId.toString(16)}`;
+        try {
+          await provider.request({
+            method: "wallet_switchEthereumChain",
+            params: [{ chainId: expectedHex }],
+          });
+        } catch {
+          // Provider may not support switching or already be on target chain
+        }
+      }
+
       setStatusMessage("Connecting wallet provider...");
 
       const {
@@ -715,6 +789,8 @@ function SecureSignPageContent() {
     privy,
     expectedWalletAddress,
     displayAddress,
+    activeRpcUrl,
+    targetChainId,
     isVoteFlow,
     isClaimFlow,
     isSecondaryListingFlow,
@@ -743,7 +819,7 @@ function SecureSignPageContent() {
     handleSignTransaction,
   ]);
 
-  if ((!ready && !isReadyTimeout) || isLoadingPayload) {
+  if ((!ready && !isReadyTimeout) || isLoadingRuntimeCfg || isLoadingPayload) {
     return (
       <div className="fixed inset-0 z-50 bg-[#080C0A] text-slate-100 flex flex-col items-center justify-center p-5">
         <style jsx global>{`
@@ -889,7 +965,7 @@ function SecureSignPageContent() {
                 Target Contract
               </span>
               <span className="text-slate-200 font-mono text-[11px]">
-                {parsedPayload.txPayload.to
+                {typeof parsedPayload.txPayload?.to === "string"
                   ? `${parsedPayload.txPayload.to.slice(0, 6)}...${parsedPayload.txPayload.to.slice(-4)}`
                   : "N/A"}
               </span>
@@ -897,7 +973,7 @@ function SecureSignPageContent() {
             <div className="flex justify-between items-center">
               <span className="text-slate-400 text-[11px]">Network</span>
               <span className="text-slate-200 text-[11px]">
-                Chain {TARGET_CHAIN_ID}
+                Chain {targetChainId}
               </span>
             </div>
           </div>

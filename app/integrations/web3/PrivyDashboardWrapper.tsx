@@ -1,20 +1,35 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { PrivyProvider, usePrivy } from "@privy-io/react-auth";
 import { Chain } from "viem";
-import { polygonAmoy } from "viem/chains";
-import api from "@/app/integrations/lib/axios"; // Adjust path to your axios instance
+import { baseSepolia } from "viem/chains";
+import api from "@/app/integrations/lib/axios";
+import {
+  resolveRuntimeConfig,
+  RuntimeEnvConfig,
+} from "../../integrations/lib/runtime-config";
 
-const hardhatLocal: Chain = {
-  id: 31337,
-  name: "Hardhat Local",
-  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: {
-    default: { http: ["http://127.0.0.1:8545"] },
-    public: { http: ["http://127.0.0.1:8545"] },
-  },
-};
+const DEFAULT_LOCAL_RPC =
+  process.env.NEXT_PUBLIC_LOCAL_RPC_URL ||
+  process.env.NEXT_PUBLIC_RPC_URL ||
+  "http://127.0.0.1:8545";
+
+function buildHardhatLocalChain(rpcUrl: string): Chain {
+  return {
+    id: Number(
+      process.env.NEXT_PUBLIC_LOCAL_CHAIN_ID ||
+        process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+        31337,
+    ),
+    name: "Hardhat Local",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: {
+      default: { http: [rpcUrl] },
+      public: { http: [rpcUrl] },
+    },
+  };
+}
 
 function PrivyTokenSyncBridge({ children }: { children: React.ReactNode }) {
   const privy = usePrivy() as any;
@@ -51,14 +66,54 @@ export function PrivyDashboardWrapper({
 }: {
   children: React.ReactNode;
 }) {
-  const targetChainId = Number(
-    process.env.NEXT_PUBLIC_TARGET_CHAIN_ID || 80002,
-  );
+  const [runtimeCfg, setRuntimeCfg] = useState<RuntimeEnvConfig | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    resolveRuntimeConfig()
+      .then((cfg) => {
+        if (active) setRuntimeCfg(cfg);
+      })
+      .catch(() => {
+        if (active) setRuntimeCfg(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const localRpc =
+    runtimeCfg?.mode === "local" && runtimeCfg.rpcUrl
+      ? runtimeCfg.rpcUrl
+      : DEFAULT_LOCAL_RPC;
+  const hardhatLocal = buildHardhatLocalChain(localRpc);
+
+  const targetChainId =
+    runtimeCfg?.chainId ??
+    Number(
+      process.env.NEXT_PUBLIC_PROD_CHAIN_ID ||
+        process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+        84532,
+    );
+
   const isLocalEnv =
     process.env.NEXT_PUBLIC_USE_LOCAL_CHAIN === "true" ||
-    targetChainId === 31337;
+    targetChainId === hardhatLocal.id;
 
-  const activeDefaultChain = isLocalEnv ? hardhatLocal : polygonAmoy;
+  const prodChain: Chain =
+    runtimeCfg?.mode === "production" && runtimeCfg.rpcUrl
+      ? {
+          ...baseSepolia,
+          id: runtimeCfg.chainId || baseSepolia.id,
+          rpcUrls: {
+            ...baseSepolia.rpcUrls,
+            default: { http: [runtimeCfg.rpcUrl] },
+            public: { http: [runtimeCfg.rpcUrl] },
+          },
+        }
+      : baseSepolia;
+
+  const activeDefaultChain = isLocalEnv ? hardhatLocal : prodChain;
 
   return (
     <PrivyProvider
@@ -76,7 +131,7 @@ export function PrivyDashboardWrapper({
           },
         },
         defaultChain: activeDefaultChain,
-        supportedChains: [polygonAmoy, hardhatLocal],
+        supportedChains: [prodChain, hardhatLocal],
       }}
     >
       <PrivyTokenSyncBridge>{children}</PrivyTokenSyncBridge>

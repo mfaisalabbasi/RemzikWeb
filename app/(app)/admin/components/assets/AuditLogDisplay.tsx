@@ -1,23 +1,36 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import styles from "./assets.module.css";
-import { ClipboardList, ShieldCheck, User } from "lucide-react";
+import { ClipboardList, User } from "lucide-react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export const AuditLogDisplay = ({ assetId }: { assetId: string }) => {
-  console.log("audiiiiiit", assetId);
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchLogs = async () => {
-      console.log("🔍 Attempting to fetch logs for Asset:", assetId);
       try {
-        const url = `${process.env.NEXT_PUBLIC_API_URL}/audit/target/${assetId}`;
-        console.log("🌐 Target URL:", url);
-
+        const apiUrl = await getApiUrl();
+        const url = `${apiUrl}/audit/target/${assetId}`;
         const res = await fetch(url, { credentials: "include" });
-
-        console.log("📡 Response Status:", res.status);
 
         if (!res.ok) {
           const errorText = await res.text();
@@ -26,17 +39,25 @@ export const AuditLogDisplay = ({ assetId }: { assetId: string }) => {
         }
 
         const data = await res.json();
-        console.log("✅ Data Received:", data);
-        setLogs(data);
+        if (active) setLogs(Array.isArray(data) ? data : []);
       } catch (err) {
         console.error("🛑 Fetch Operation Failed:", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
-    if (assetId) fetchLogs();
+    if (assetId) {
+      fetchLogs();
+    } else {
+      setLoading(false);
+    }
+
+    return () => {
+      active = false;
+    };
   }, [assetId]);
+
   return (
     <div className={styles.card} style={{ flex: 2 }}>
       <div className={styles.cardHeaderInline}>

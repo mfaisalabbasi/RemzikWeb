@@ -72,21 +72,30 @@ export default function DistributionCard({
   useEffect(() => {
     if (!releaseAt) return;
 
-    const timer = setInterval(() => {
-      const now = new Date().getTime();
-      const target = new Date(releaseAt).getTime();
-      const diff = target - now;
+    const target = new Date(releaseAt).getTime();
+    if (!Number.isFinite(target)) return;
 
+    const tick = (): boolean => {
+      const diff = target - Date.now();
       if (diff <= 0) {
         setIsCapitalReleased(true);
         setTimeLeft("Ready");
+        return true;
+      }
+      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+      const hours = Math.floor(
+        (diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60),
+      );
+      setIsCapitalReleased(false);
+      setTimeLeft(`${days}d ${hours}h`);
+      return false;
+    };
+
+    if (tick()) return;
+
+    const timer = setInterval(() => {
+      if (tick()) {
         clearInterval(timer);
-      } else {
-        const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-        const hours = Math.floor(
-          (diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60),
-        );
-        setTimeLeft(`${days}d ${hours}h`);
       }
     }, 60000);
 

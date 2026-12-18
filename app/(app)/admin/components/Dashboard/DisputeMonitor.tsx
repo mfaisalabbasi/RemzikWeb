@@ -12,6 +12,22 @@ import {
 } from "lucide-react";
 import { useAlert } from "@/app/integrations/Alert/AlertContext";
 import styles from "./Dashbaord.module.css";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 enum DisputeStatus {
   OPEN = "OPEN",
@@ -21,28 +37,28 @@ enum DisputeStatus {
 }
 
 export function DisputeMonitor() {
-  const [disputes, setDisputes] = useState([]);
+  const [disputes, setDisputes] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const { showAlert } = useAlert();
 
   const fetchDisputes = useCallback(async () => {
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/disputes/admin/all`,
-        {
-          credentials: "include",
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/disputes/admin/all`, {
+        credentials: "include",
+      });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData?.message || "Ledger sync failed");
       }
       const data = await res.json();
 
-      const active = data.filter((d: any) =>
-        [DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW].includes(d.status),
-      );
+      const active = Array.isArray(data)
+        ? data.filter((d: any) =>
+            [DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW].includes(d.status),
+          )
+        : [];
       setDisputes(active);
     } catch (error: any) {
       showAlert("error", error?.message || "Ledger sync failed");
@@ -65,15 +81,13 @@ export function DisputeMonitor() {
 
     try {
       setResolvingId(id);
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/disputes/${id}/resolve`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ status, adminNote: adminNote.trim() }),
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/disputes/${id}/resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ status, adminNote: adminNote.trim() }),
+      });
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));

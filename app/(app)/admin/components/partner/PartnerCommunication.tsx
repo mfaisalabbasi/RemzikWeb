@@ -1,6 +1,22 @@
 "use client";
 import { useState } from "react";
 import styles from "./partner.module.css";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export const PartnerCommunication = ({ userId, companyName }: any) => {
   const [priority, setPriority] = useState("LOW");
@@ -12,26 +28,21 @@ export const PartnerCommunication = ({ userId, companyName }: any) => {
 
     setLoading(true);
     try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/admin/partners/message`,
-        {
-          method: "POST",
-          // CRITICAL: Tells the browser to send the HTTP-only cookies
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            userId,
-            title:
-              priority === "HIGH"
-                ? "🔴 URGENT DIRECTIVE"
-                : "📄 OFFICIAL NOTICE",
-            message,
-            priority,
-          }),
+      const apiUrl = await getApiUrl();
+      const response = await fetch(`${apiUrl}/admin/partners/message`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
         },
-      );
+        body: JSON.stringify({
+          userId,
+          title:
+            priority === "HIGH" ? "🔴 URGENT DIRECTIVE" : "📄 OFFICIAL NOTICE",
+          message,
+          priority,
+        }),
+      });
 
       if (response.ok) {
         setMessage("");
@@ -89,7 +100,7 @@ export const PartnerCommunication = ({ userId, companyName }: any) => {
 
         <div className={styles.communicationFooter}>
           <p className={styles.disclaimer}>
-            * Legally binding within the Remzic framework.
+            - Legally binding within the Remzic framework.
           </p>
           <button
             className={styles.btnCommand}

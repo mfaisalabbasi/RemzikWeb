@@ -131,6 +131,12 @@ function normalizeWithdrawalRecord(
   };
 }
 
+function escapeCsvCell(value: unknown): string {
+  const str = String(value ?? "");
+  const safeStr = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safeStr.replace(/"/g, '""')}"`;
+}
+
 export default function PartnerInvestorsPage() {
   const [investors, setInvestors] = useState<any[]>([]);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
@@ -174,7 +180,9 @@ export default function PartnerInvestorsPage() {
         setInvestors(normInv);
         setWithdrawals(normWd);
       } catch (err) {
-        console.error("Failed to load partner investors data:", err);
+        if (active) {
+          console.error("Failed to load partner investors data:", err);
+        }
       }
     };
     loadData();
@@ -264,7 +272,7 @@ export default function PartnerInvestorsPage() {
         inv.ownership || "",
         inv.status || "",
       ]
-        .map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`)
+        .map(escapeCsvCell)
         .join(","),
     );
     const csv = [headers.join(","), ...rows].join("\n");
@@ -274,7 +282,7 @@ export default function PartnerInvestorsPage() {
     link.href = url;
     link.download = `remzik-cap-table-${selectedTranche.toLowerCase()}.csv`;
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   return (

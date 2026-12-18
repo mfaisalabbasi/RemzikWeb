@@ -1,27 +1,37 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Search,
-  Loader2,
-  ShieldCheck,
-  ArrowUpRight,
-  Inbox,
-} from "lucide-react";
+import { Search, Loader2, ShieldCheck, ArrowUpRight } from "lucide-react";
+import { resolveRuntimeConfig } from "../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export default function BlockchainExplorer() {
   const router = useRouter();
   const [data, setData] = useState<any[]>([]);
-  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
 
   const fetchExplorerData = useCallback(async (query = "") => {
     setLoading(true);
     try {
-      const url = `${process.env.NEXT_PUBLIC_API_URL}/admin/explorer/unified?query=${query}`;
+      const apiUrl = await getApiUrl();
+      const url = `${apiUrl}/admin/explorer/unified?query=${encodeURIComponent(query)}`;
       const response = await fetch(url, { credentials: "include" });
       const json = await response.json();
-      setData(json);
+      setData(Array.isArray(json) ? json : []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -34,7 +44,6 @@ export default function BlockchainExplorer() {
   }, [fetchExplorerData]);
 
   return (
-    // Softer Slate Palette: bg-slate-50
     <div className="p-4 md:p-8 bg-slate-50 text-slate-800 min-h-screen">
       <div className="max-w-7xl mx-auto">
         <header className="mb-8">
@@ -119,4 +128,3 @@ export default function BlockchainExplorer() {
     </div>
   );
 }
-//ss

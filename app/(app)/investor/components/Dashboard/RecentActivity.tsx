@@ -4,25 +4,31 @@ import { useEffect, useState } from "react";
 import styles from "./Dashboard.module.css";
 import { getDashboardStats } from "@/app/integrations/api/investor";
 import { FaArrowDown, FaArrowUp } from "react-icons/fa";
-import { Loader2, ArrowUpRight } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 export default function RecentActivity() {
   const [activity, setActivity] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchData = async () => {
       try {
         const res = await getDashboardStats();
-        setActivity(res.recentActivity || []);
+        if (active) setActivity(res.recentActivity || []);
       } catch (err) {
-        console.error("Activity Fetch Error:", err);
+        if (active) console.error("Activity Fetch Error:", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchData();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (

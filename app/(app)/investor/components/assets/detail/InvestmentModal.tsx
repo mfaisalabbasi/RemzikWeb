@@ -51,6 +51,7 @@ export default function InvestmentModal({
     null,
   );
   const activeInvestmentIdRef = useRef<string | null>(null);
+  const signerIframeRef = useRef<HTMLIFrameElement | null>(null);
   const txCompletedRef = useRef(false);
   const mountedRef = useRef(true);
 
@@ -138,6 +139,19 @@ export default function InvestmentModal({
 
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
+      if (
+        typeof window !== "undefined" &&
+        event.origin !== window.location.origin
+      ) {
+        return;
+      }
+      if (
+        signerIframeRef.current?.contentWindow &&
+        event.source !== signerIframeRef.current.contentWindow
+      ) {
+        return;
+      }
+
       try {
         let data = event.data;
         if (typeof data === "string") {
@@ -649,6 +663,7 @@ export default function InvestmentModal({
             </div>
 
             <iframe
+              ref={signerIframeRef}
               src={signUrl}
               style={{
                 flex: 1,

@@ -3,8 +3,15 @@
 import styles from "./notification.module.css";
 import clsx from "clsx";
 import { useRouter } from "next/navigation";
+import api from "@/app/integrations/lib/axios";
 import { NotificationItem } from "@/app/integrations/types/notification";
 import { Building2, ArrowRight, BellRing } from "lucide-react";
+
+function isSafeInternalRoute(url?: string | null): url is string {
+  if (typeof url !== "string") return false;
+  const trimmed = url.trim();
+  return trimmed.startsWith("/") && !trimmed.startsWith("//");
+}
 
 export default function NotificationList({
   notifications,
@@ -22,13 +29,8 @@ export default function NotificationList({
     if (!n.read) {
       if (!isBroadcast) {
         try {
-          // 🛡️ FIXED: Added credentials: "include" for proper cookie-based session auth
-          await fetch(
-            `${process.env.NEXT_PUBLIC_API_URL}/notifications/${n.id}/read`,
-            {
-              method: "PATCH",
-              credentials: "include",
-            },
+          await api.patch(
+            `/notifications/${encodeURIComponent(String(n.id))}/read`,
           );
         } catch (e) {
           console.error("Failed to mark notification as read:", e);
@@ -37,8 +39,8 @@ export default function NotificationList({
       onMarkRead(n.id);
     }
 
-    if (n.actionUrl) {
-      router.push(n.actionUrl);
+    if (isSafeInternalRoute(n.actionUrl)) {
+      router.push(n.actionUrl.trim());
     }
   };
 
@@ -81,7 +83,7 @@ export default function NotificationList({
             </span>
           </div>
 
-          {n.actionUrl && (
+          {isSafeInternalRoute(n.actionUrl) && (
             <div className={styles.actionArrow}>
               <ArrowRight size={16} />
             </div>

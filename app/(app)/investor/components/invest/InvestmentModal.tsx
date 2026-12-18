@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import { Asset } from "./type";
 import styles from "./Invest.module.css";
-import Alert from "@/app/integrations/Alert/Alert";
 
 interface Props {
   asset: Asset;

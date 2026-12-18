@@ -11,10 +11,20 @@ export default function PartnerNotificationPage() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    getCurrentUser().then((user) => {
-      if (user?.id) setUserId(user.id);
-      setReady(true);
-    });
+    let active = true;
+    getCurrentUser()
+      .then((user) => {
+        if (!active) return;
+        if (user?.id) setUserId(user.id);
+        setReady(true);
+      })
+      .catch(() => {
+        if (active) setReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const { notifications, unreadCount, markAsReadLocal, loading } =

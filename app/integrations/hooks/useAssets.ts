@@ -1,4 +1,10 @@
 import { useState, useEffect } from "react";
+import { resolveRuntimeConfig } from "../../integrations/lib/runtime-config";
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
 
 export const useAssets = () => {
   const [assets, setAssets] = useState([]);
@@ -8,12 +14,11 @@ export const useAssets = () => {
 
   const fetchAssets = async () => {
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/admin/assets`,
-        {
-          credentials: "include",
-        },
-      );
+      const { apiUrl } = await resolveRuntimeConfig();
+      const baseUrl = (apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+      const res = await fetch(`${baseUrl}/admin/assets`, {
+        credentials: "include",
+      });
       const data = await res.json();
       setAssets(data);
     } catch (err) {

@@ -1,9 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { ethers } from "ethers";
-import { useWallets } from "@privy-io/react-auth";
-import { useRouter } from "next/navigation";
 import styles from "../components/secondary/secondary.module.css";
 import {
   MarketPosition,
@@ -23,6 +27,55 @@ import {
   X,
 } from "lucide-react";
 import { useAlert } from "@/app/integrations/Alert/AlertContext";
+import { resolveRuntimeConfig } from "../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+const DEFAULT_CHAIN_ID = Number(
+  process.env.NEXT_PUBLIC_LOCAL_CHAIN_ID ||
+    process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+    31337,
+);
+
+const DEFAULT_MARKETPLACE_ADDRESS =
+  process.env.NEXT_PUBLIC_LOCAL_MARKETPLACE_ADDRESS ||
+  process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS ||
+  "0xA51c1fc2f0D1a1b8494Ed1FE312d7C3a78Ed91C0";
+
+const DEFAULT_STABLECOIN_ADDRESS =
+  process.env.NEXT_PUBLIC_LOCAL_STABLECOIN_ADDRESS ||
+  process.env.NEXT_PUBLIC_STABLECOIN_ADDRESS ||
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+
+async function getMarketRuntimeConfig(): Promise<{
+  apiUrl: string;
+  chainId: number;
+  marketplaceAddress: string;
+  stablecoinAddress: string;
+}> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return {
+      apiUrl: (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, ""),
+      chainId: Number(cfg.chainId || DEFAULT_CHAIN_ID),
+      marketplaceAddress:
+        cfg.contracts?.marketplace || DEFAULT_MARKETPLACE_ADDRESS,
+      stablecoinAddress:
+        cfg.contracts?.stablecoin || DEFAULT_STABLECOIN_ADDRESS,
+    };
+  } catch {
+    return {
+      apiUrl: DEFAULT_API_URL,
+      chainId: DEFAULT_CHAIN_ID,
+      marketplaceAddress: DEFAULT_MARKETPLACE_ADDRESS,
+      stablecoinAddress: DEFAULT_STABLECOIN_ADDRESS,
+    };
+  }
+}
 
 export type ExtendedOrder = Order & {
   sellerId: string;
@@ -127,7 +180,6 @@ function expandTranchePositions(posData: any[]): TranchePosition[] {
 }
 
 export default function SecondaryMarketPage() {
-  const router = useRouter();
   const [positions, setPositions] = useState<TranchePosition[]>([]);
   const [orders, setOrders] = useState<ExtendedOrder[]>([]);
   const [activeTrades, setActiveTrades] = useState<ActiveTrade[]>([]);
@@ -147,21 +199,35 @@ export default function SecondaryMarketPage() {
     null,
   );
 
-  // Shared Secure Enclave Iframe Signer States
   const [signUrl, setSignUrl] = useState<string | null>(null);
   const [activeTradeId, setActiveTradeId] = useState<string | null>(null);
   const [activeListingId, setActiveListingId] = useState<string | null>(null);
   const [isCancellationFlow, setIsCancellationFlow] = useState(false);
 
-  const { showAlert } = useAlert();
-  const { wallets } = useWallets();
+  const signerIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const handledTxRef = useRef<string | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Rollback helper to prevent ghost/stuck PENDING listings on failure/cancellation
+  const flowStateRef = useRef({
+    activeTradeId: null as string | null,
+    activeListingId: null as string | null,
+    isCancellationFlow: false,
+  });
+
+  flowStateRef.current = {
+    activeTradeId,
+    activeListingId,
+    isCancellationFlow,
+  };
+
+  const { showAlert } = useAlert();
+
   const rollbackTradeIntent = useCallback(async (tradeId: string) => {
     if (!tradeId) return;
     try {
+      const { apiUrl } = await getMarketRuntimeConfig();
       await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/trade/${tradeId}/cancel-intent`,
+        `${apiUrl}/secondary-market/trade/${encodeURIComponent(tradeId)}/cancel-intent`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -173,32 +239,35 @@ export default function SecondaryMarketPage() {
     }
   }, []);
 
-  const fetchMarketData = useCallback(async () => {
+  const fetchMarketData = useCallback(async (isActive?: () => boolean) => {
+    const canUpdate = () => (isActive ? isActive() : true);
     try {
+      const { apiUrl } = await getMarketRuntimeConfig();
       const timestamp = Date.now();
       const [posRes, listingsRes, tradesRes, userRes] = await Promise.all([
-        fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/investors/my-positions?cb=${timestamp}`,
-          { credentials: "include" },
-        ),
-        fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/listings/all?cb=${timestamp}`,
-          { credentials: "include" },
-        ),
-        fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/trade/active?cb=${timestamp}`,
-          { credentials: "include" },
-        ),
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/me?cb=${timestamp}`, {
+        fetch(`${apiUrl}/investors/my-positions?cb=${timestamp}`, {
+          credentials: "include",
+        }),
+        fetch(`${apiUrl}/secondary-market/listings/all?cb=${timestamp}`, {
+          credentials: "include",
+        }),
+        fetch(`${apiUrl}/secondary-market/trade/active?cb=${timestamp}`, {
+          credentials: "include",
+        }),
+        fetch(`${apiUrl}/auth/me?cb=${timestamp}`, {
           credentials: "include",
         }),
       ]);
+
+      if (!canUpdate()) return;
 
       if (posRes.ok && listingsRes.ok) {
         const posData = await posRes.json();
         const listingsData = await listingsRes.json();
         const tradesData = tradesRes.ok ? await tradesRes.json() : [];
         const userData = userRes.ok ? await userRes.json() : null;
+
+        if (!canUpdate()) return;
 
         if (userData) {
           setCurrentUserId(userData.id);
@@ -250,23 +319,60 @@ export default function SecondaryMarketPage() {
         );
       }
     } catch (error) {
-      console.error("Market sync failed:", error);
+      if (canUpdate()) console.error("Market sync failed:", error);
     } finally {
-      setLoading(false);
+      if (canUpdate()) setLoading(false);
     }
   }, []);
 
+  const refreshMarketWithRetry = useCallback(
+    async (isActive?: () => boolean) => {
+      await fetchMarketData(isActive);
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+      }
+      retryTimerRef.current = setTimeout(() => {
+        if (isActive && !isActive()) return;
+        void fetchMarketData(isActive);
+      }, 1200);
+    },
+    [fetchMarketData],
+  );
+
   useEffect(() => {
-    fetchMarketData();
+    let active = true;
+    fetchMarketData(() => active);
+    return () => {
+      active = false;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+      }
+    };
   }, [fetchMarketData]);
 
-  // Listen for postMessage from /auth/sign iframe (origin-checked)
+  const clearSignerOverlay = useCallback(() => {
+    setSignUrl(null);
+    setActiveListingId(null);
+    setActiveTradeId(null);
+    setIsCancellationFlow(false);
+    setLoadingIds({});
+  }, []);
+
   useEffect(() => {
+    let active = true;
+
     const handleMessage = async (event: MessageEvent) => {
+      if (!active) return;
       if (
         typeof window !== "undefined" &&
         event.origin &&
         event.origin !== window.location.origin
+      ) {
+        return;
+      }
+      if (
+        signerIframeRef.current?.contentWindow &&
+        event.source !== signerIframeRef.current.contentWindow
       ) {
         return;
       }
@@ -283,24 +389,45 @@ export default function SecondaryMarketPage() {
 
         if (!data || typeof data !== "object") return;
 
-        if (data.type === "TX_SUCCESS" || data.type === "TRADE_SUCCESS") {
-          const txHash = data.txHash;
+        const {
+          activeTradeId: currentTradeId,
+          activeListingId: currentListingId,
+          isCancellationFlow: isCancel,
+        } = flowStateRef.current;
 
-          if (isCancellationFlow && activeListingId) {
-            setOrders((prev) => prev.filter((o) => o.id !== activeListingId));
+        if (data.type === "TX_SUCCESS" || data.type === "TRADE_SUCCESS") {
+          const txHash = data.txHash ? String(data.txHash) : "";
+          const dedupeKey = `${data.type}:${txHash || currentTradeId || currentListingId || ""}`;
+          if (handledTxRef.current === dedupeKey) return;
+          handledTxRef.current = dedupeKey;
+
+          const { apiUrl } = await getMarketRuntimeConfig();
+
+          if (isCancel && currentListingId) {
+            setOrders((prev) => prev.filter((o) => o.id !== currentListingId));
+          }
+
+          // Close signer modal immediately so user lands right back on the market
+          clearSignerOverlay();
+
+          if (isCancel && currentListingId) {
             try {
               await fetch(
-                `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/listings/${activeListingId}`,
+                `${apiUrl}/secondary-market/listings/${encodeURIComponent(
+                  currentListingId,
+                )}`,
                 { method: "DELETE", credentials: "include" },
               );
             } catch (err) {
               console.warn("Listing delete sync notice:", err);
             }
-            showAlert("success", "Listing successfully retracted.");
-          } else if (activeTradeId) {
+            if (active) showAlert("success", "Listing successfully retracted.");
+          } else if (currentTradeId) {
             try {
               await fetch(
-                `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/trade/${activeTradeId}/submit-tx`,
+                `${apiUrl}/secondary-market/trade/${encodeURIComponent(
+                  currentTradeId,
+                )}/submit-tx`,
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
@@ -311,30 +438,25 @@ export default function SecondaryMarketPage() {
             } catch (err) {
               console.warn("Trade verification notice:", err);
             }
-            setSuccessMessage("On-chain atomic trade settled successfully!");
+            if (active) {
+              setSuccessMessage("On-chain atomic trade settled successfully!");
+            }
           }
 
-          setSignUrl(null);
-          setActiveListingId(null);
-          setActiveTradeId(null);
-          setIsCancellationFlow(false);
-          setLoadingIds({});
-          await fetchMarketData();
+          await refreshMarketWithRetry(() => active);
         } else if (data.type === "TX_FAILED" || data.type === "TRADE_FAILED") {
-          if (activeTradeId) {
-            await rollbackTradeIntent(activeTradeId);
+          if (currentTradeId) {
+            await rollbackTradeIntent(currentTradeId);
           }
 
-          setSignUrl(null);
-          setActiveListingId(null);
-          setActiveTradeId(null);
-          setIsCancellationFlow(false);
-          setLoadingIds({});
-          showAlert(
-            "error",
-            data.error || "Transaction failed or was rejected.",
-          );
-          await fetchMarketData();
+          clearSignerOverlay();
+          if (active) {
+            showAlert(
+              "error",
+              data.error || "Transaction failed or was rejected.",
+            );
+          }
+          await fetchMarketData(() => active);
         }
       } catch {
         // Ignore non-JSON messages
@@ -342,14 +464,16 @@ export default function SecondaryMarketPage() {
     };
 
     window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
+    return () => {
+      active = false;
+      window.removeEventListener("message", handleMessage);
+    };
   }, [
-    activeTradeId,
-    activeListingId,
-    isCancellationFlow,
+    clearSignerOverlay,
     fetchMarketData,
-    showAlert,
+    refreshMarketWithRetry,
     rollbackTradeIntent,
+    showAlert,
   ]);
 
   const visibleActiveTrades = useMemo(
@@ -371,8 +495,9 @@ export default function SecondaryMarketPage() {
 
     setLoadingIds((prev) => ({ ...prev, [tradeId]: true }));
     try {
+      const { apiUrl } = await getMarketRuntimeConfig();
       const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/trade/settle/${tradeId}`,
+        `${apiUrl}/secondary-market/trade/settle/${encodeURIComponent(tradeId)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -388,7 +513,7 @@ export default function SecondaryMarketPage() {
       }
 
       showAlert("success", "Trade finalized on-chain and funds released.");
-      await fetchMarketData();
+      await refreshMarketWithRetry();
     } catch (err: any) {
       showAlert("error", err.message);
     } finally {
@@ -402,7 +527,8 @@ export default function SecondaryMarketPage() {
 
     setLoadingIds((prev) => ({ ...prev, [tradeId]: true }));
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/disputes`, {
+      const { apiUrl } = await getMarketRuntimeConfig();
+      const res = await fetch(`${apiUrl}/disputes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -436,19 +562,19 @@ export default function SecondaryMarketPage() {
 
     setLoadingIds((prev) => ({ ...prev, [listingId]: true }));
     try {
-      const intentRes = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/trade/intent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            listingId,
-            ...(order.productId ? { productId: order.productId } : {}),
-            settlementMode: "ON_CHAIN",
-          }),
-          credentials: "include",
-        },
-      );
+      const { apiUrl, chainId, marketplaceAddress, stablecoinAddress } =
+        await getMarketRuntimeConfig();
+
+      const intentRes = await fetch(`${apiUrl}/secondary-market/trade/intent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          listingId,
+          ...(order.productId ? { productId: order.productId } : {}),
+          settlementMode: "ON_CHAIN",
+        }),
+        credentials: "include",
+      });
 
       if (!intentRes.ok) {
         const errData = await intentRes.json().catch(() => ({}));
@@ -458,12 +584,13 @@ export default function SecondaryMarketPage() {
       const intentData = await intentRes.json();
       const tradeId = intentData.tradeId;
       const resolvedProductId = intentData.productId || order.productId || null;
+      handledTxRef.current = null;
       setActiveTradeId(tradeId);
+      setIsCancellationFlow(false);
 
-      const tokenRes = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/auth/privy-token`,
-        { credentials: "include" },
-      );
+      const tokenRes = await fetch(`${apiUrl}/auth/privy-token`, {
+        credentials: "include",
+      });
       const tokenData = await tokenRes.json();
       const token = tokenData?.privyCustomToken || tokenData?.token;
 
@@ -474,12 +601,6 @@ export default function SecondaryMarketPage() {
       const totalPriceWei = ethers
         .parseUnits((order.quantity * order.price).toString(), 6)
         .toString();
-
-      const stablecoinAddress = process.env.NEXT_PUBLIC_STABLECOIN_ADDRESS;
-      const marketplaceAddress = process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS;
-      const targetChainId = Number(
-        process.env.NEXT_PUBLIC_TARGET_CHAIN_ID || 31337,
-      );
 
       const erc20Interface = new ethers.Interface([
         "function approve(address spender, uint256 amount) external returns (bool)",
@@ -505,7 +626,7 @@ export default function SecondaryMarketPage() {
         txPayload: {
           to: marketplaceAddress,
           data: txData,
-          chainId: targetChainId,
+          chainId,
         },
         expectedStablecoinAddress: stablecoinAddress,
         expectedStablecoinAmount: totalPriceWei,
@@ -545,8 +666,11 @@ export default function SecondaryMarketPage() {
 
     setLoadingIds((prev) => ({ ...prev, [listingId]: true }));
     try {
+      const { apiUrl } = await getMarketRuntimeConfig();
       const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/trade/execute/${listingId}`,
+        `${apiUrl}/secondary-market/trade/execute/${encodeURIComponent(
+          listingId,
+        )}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -564,7 +688,7 @@ export default function SecondaryMarketPage() {
       }
 
       setSuccessMessage("Intent created! Funds locked in Remzik Escrow.");
-      await fetchMarketData();
+      await refreshMarketWithRetry();
     } catch (err: any) {
       showAlert("error", err.message);
     } finally {
@@ -578,10 +702,8 @@ export default function SecondaryMarketPage() {
 
     setLoadingIds((prev) => ({ ...prev, [listingId]: true }));
     try {
-      const marketplaceAddress = process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS!;
-      const targetChainId = Number(
-        process.env.NEXT_PUBLIC_TARGET_CHAIN_ID || 31337,
-      );
+      const { apiUrl, chainId, marketplaceAddress } =
+        await getMarketRuntimeConfig();
 
       const marketInterface = new ethers.Interface([
         "function cancelListing(string calldata listingId) external",
@@ -594,15 +716,14 @@ export default function SecondaryMarketPage() {
         txPayload: {
           to: marketplaceAddress,
           data: txData,
-          chainId: targetChainId,
+          chainId,
         },
         ...(order.productId ? { productId: order.productId } : {}),
       };
 
-      const tokenRes = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/auth/privy-token`,
-        { credentials: "include" },
-      );
+      const tokenRes = await fetch(`${apiUrl}/auth/privy-token`, {
+        credentials: "include",
+      });
       const tokenData = await tokenRes.json();
       const token = tokenData?.privyCustomToken || tokenData?.token;
 
@@ -622,6 +743,7 @@ export default function SecondaryMarketPage() {
         url += `&token=${encodeURIComponent(token)}`;
       }
 
+      handledTxRef.current = null;
       setActiveListingId(listingId);
       setIsCancellationFlow(true);
       setSignUrl(url);
@@ -634,7 +756,7 @@ export default function SecondaryMarketPage() {
   const handleListingSuccess = async () => {
     setSuccessMessage("Asset listed successfully on order book!");
     setSelectedSell(null);
-    await fetchMarketData();
+    await refreshMarketWithRetry();
   };
 
   if (loading) {
@@ -863,7 +985,24 @@ export default function SecondaryMarketPage() {
         </div>
       )}
 
-      {/* Shared Secure Enclave Iframe Overlay */}
+      {selectedSell && (
+        <SellPositionModal
+          position={selectedSell}
+          onClose={() => setSelectedSell(null)}
+          onSuccess={handleListingSuccess}
+        />
+      )}
+
+      {successMessage && (
+        <TradeSuccessModal
+          message={successMessage}
+          onClose={() => {
+            setSuccessMessage(null);
+            void refreshMarketWithRetry();
+          }}
+        />
+      )}
+
       {signUrl && (
         <div
           style={{
@@ -911,15 +1050,14 @@ export default function SecondaryMarketPage() {
                     width: "8px",
                     height: "8px",
                     borderRadius: "50%",
-                    backgroundColor: "#10b981",
-                    boxShadow: "0 0 8px rgba(16, 185, 129, 0.5)",
+                    backgroundColor: "#059669",
                   }}
                 />
                 <span
                   style={{
                     color: "#0f172a",
                     fontSize: "11px",
-                    fontWeight: "800",
+                    fontWeight: 800,
                     letterSpacing: "0.5px",
                     textTransform: "uppercase",
                   }}
@@ -927,16 +1065,15 @@ export default function SecondaryMarketPage() {
                   Secure Enclave Signer
                 </span>
               </div>
+
               <button
+                type="button"
                 onClick={async () => {
-                  if (activeTradeId) {
-                    await rollbackTradeIntent(activeTradeId);
+                  const tradeToRollback = flowStateRef.current.activeTradeId;
+                  clearSignerOverlay();
+                  if (tradeToRollback) {
+                    await rollbackTradeIntent(tradeToRollback);
                   }
-                  setSignUrl(null);
-                  setActiveTradeId(null);
-                  setActiveListingId(null);
-                  setIsCancellationFlow(false);
-                  setLoadingIds({});
                   await fetchMarketData();
                 }}
                 style={{
@@ -950,7 +1087,7 @@ export default function SecondaryMarketPage() {
                   alignItems: "center",
                   gap: "4px",
                   fontSize: "12px",
-                  fontWeight: "700",
+                  fontWeight: 700,
                 }}
               >
                 <X size={14} /> Close
@@ -958,6 +1095,7 @@ export default function SecondaryMarketPage() {
             </div>
 
             <iframe
+              ref={signerIframeRef}
               src={signUrl}
               style={{
                 flex: 1,
@@ -970,25 +1108,6 @@ export default function SecondaryMarketPage() {
             />
           </div>
         </div>
-      )}
-
-      {selectedSell && (
-        <SellPositionModal
-          position={selectedSell}
-          tokenAddress={
-            selectedSell.product?.tokenAddress ||
-            selectedSell.tokenAddress ||
-            ""
-          }
-          onClose={() => setSelectedSell(null)}
-          onSell={handleListingSuccess}
-        />
-      )}
-      {successMessage && (
-        <TradeSuccessModal
-          message={successMessage}
-          onClose={() => setSuccessMessage(null)}
-        />
       )}
     </div>
   );

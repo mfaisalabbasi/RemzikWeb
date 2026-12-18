@@ -1,7 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import styles from "./Investor.module.css";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 interface RecoveryRequest {
   id: string;
@@ -29,15 +44,13 @@ export function InvestorRecoverySection({
   const handleExecuteRecovery = async (requestId: string) => {
     try {
       setProcessingId(requestId);
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/recovery/admin/${requestId}/approve`,
-        {
-          method: "PATCH",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/recovery/admin/${requestId}/approve`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
         throw new Error(errBody.message || "Execution failed");
@@ -278,61 +291,48 @@ export function InvestorRecoverySection({
               </button>
             </div>
 
-            <p style={{ fontSize: "0.85rem", color: "#cbd5e1" }}>
+            <p style={{ fontSize: "0.85rem", color: "#cbd5e1", margin: 0 }}>
               <strong>Status:</strong> {selectedRequest.status}
               <br />
               <strong>Old Wallet:</strong>{" "}
-              <code>{selectedRequest.oldWallet}</code>
-              <br />
-              <strong>New Wallet:</strong>{" "}
-              <code>
-                {selectedRequest.newWallet || "Provisioned on approval"}
+              <code style={{ color: "#38bdf8" }}>
+                {selectedRequest.oldWallet}
               </code>
               <br />
-              <strong>Reason:</strong> {selectedRequest.reason || "N/A"}
+              <strong>New Wallet:</strong>{" "}
+              <code style={{ color: "#38bdf8" }}>
+                {selectedRequest.newWallet || "Auto-Generate / None"}
+              </code>
             </p>
 
-            <div style={{ marginTop: "1rem" }}>
-              <strong
-                style={{
-                  fontSize: "0.85rem",
-                  display: "block",
-                  marginBottom: "0.5rem",
-                }}
-              >
-                Submitted Compliance Files:
-              </strong>
-              {selectedRequest.documentUrls &&
-              selectedRequest.documentUrls.length > 0 ? (
-                <div
-                  style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}
-                >
-                  {selectedRequest.documentUrls.map((url, idx) => (
-                    <a
-                      key={idx}
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{
-                        background: "#1e293b",
-                        color: "#38bdf8",
-                        padding: "0.4rem 0.75rem",
-                        borderRadius: "6px",
-                        fontSize: "0.8rem",
-                        textDecoration: "none",
-                        border: "1px solid #334155",
-                      }}
-                    >
-                      View File #{idx + 1} ↗
-                    </a>
-                  ))}
+            {selectedRequest.documentUrls &&
+              selectedRequest.documentUrls.length > 0 && (
+                <div style={{ marginTop: "1rem" }}>
+                  <strong style={{ fontSize: "0.85rem", color: "#e2e8f0" }}>
+                    Supporting Documents:
+                  </strong>
+                  <ul
+                    style={{
+                      margin: "0.4rem 0 0 1.2rem",
+                      padding: 0,
+                      fontSize: "0.82rem",
+                    }}
+                  >
+                    {selectedRequest.documentUrls.map((docUrl, i) => (
+                      <li key={i} style={{ marginBottom: "0.25rem" }}>
+                        <a
+                          href={docUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#38bdf8" }}
+                        >
+                          Document {i + 1}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              ) : (
-                <p style={{ fontSize: "0.8rem", color: "#94a3b8" }}>
-                  No uploaded compliance files attached.
-                </p>
               )}
-            </div>
           </div>
         </div>
       )}

@@ -171,12 +171,15 @@ export default function PartnerAssetsPage() {
     orgRole !== null &&
     ASSET_WRITER_ROLES.includes(orgRole);
 
-  const fetchAssets = useCallback(async () => {
+  const fetchAssets = useCallback(async (isActive?: () => boolean) => {
+    const canUpdate = () => (isActive ? isActive() : true);
     try {
       const res = await getPartnerAssets();
+      if (!canUpdate()) return;
       setAssets(Array.isArray(res) ? res : []);
       setPageError("");
     } catch (err: any) {
+      if (!canUpdate()) return;
       console.error("Error fetching partner assets:", err);
       setPageError(
         err?.response?.data?.message ||
@@ -185,12 +188,15 @@ export default function PartnerAssetsPage() {
     }
   }, []);
 
-  const fetchProducts = useCallback(async () => {
+  const fetchProducts = useCallback(async (isActive?: () => boolean) => {
+    const canUpdate = () => (isActive ? isActive() : true);
     try {
       const res = await getPartnerInvestmentProducts();
+      if (!canUpdate()) return;
       const list = Array.isArray(res) ? res.map(normalizeProduct) : [];
       setProducts(list);
     } catch (err: any) {
+      if (!canUpdate()) return;
       console.error("Error fetching partner investment products:", err);
       setPageError((prev) =>
         prev
@@ -202,8 +208,11 @@ export default function PartnerAssetsPage() {
   }, []);
 
   useEffect(() => {
-    fetchAssets();
-    fetchProducts();
+    let active = true;
+    void Promise.all([fetchAssets(() => active), fetchProducts(() => active)]);
+    return () => {
+      active = false;
+    };
   }, [fetchAssets, fetchProducts]);
 
   useEffect(() => {
@@ -658,7 +667,9 @@ export default function PartnerAssetsPage() {
       {showSubmitModal && canCreateOrStructure && (
         <SubmitAssetModal
           currency={currency}
-          onSuccess={fetchAssets}
+          onSuccess={() => {
+            void fetchAssets();
+          }}
           onClose={() => setShowSubmitModal(false)}
         />
       )}

@@ -1,6 +1,22 @@
 "use client";
 
 import { useState } from "react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export const InvestorDirectMessage = ({
   userId,
@@ -21,15 +37,13 @@ export const InvestorDirectMessage = ({
 
     setSending(true);
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/admin/investors/${userId}/broadcast`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(form),
-          credentials: "include",
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/admin/investors/${userId}/broadcast`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+        credentials: "include",
+      });
 
       const result = await res.json();
 

@@ -7,6 +7,22 @@ import InvestmentCard from "../components/invest/InvestmentCard";
 import InvestmentModal from "../components/invest/InvestmentModal";
 import ModalSuccess from "../components/invest/ModalSuccess";
 import Alert from "@/app/integrations/Alert/Alert";
+import { resolveRuntimeConfig } from "../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 const ASSETS: Asset[] = [
   {
@@ -45,15 +61,23 @@ export default function InvestmentPage() {
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
 
   const handleInvest = async (assetId: string, amount: number) => {
-    const transactionId = crypto.randomUUID();
+    const transactionId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+            const r = (Math.random() * 16) | 0;
+            const v = c === "x" ? r : (r & 0x3) | 0x8;
+            return v.toString(16);
+          });
 
-    const response = await fetch("/investments", {
+    const apiUrl = await getApiUrl();
+    const response = await fetch(`${apiUrl}/investments`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({ assetId, amount, transactionId }),
     });
 
-    // Throwing an Error here is mandatory for the Modal to catch it
     if (response.status === 503) {
       throw new Error("SERVICE_UNAVAILABLE");
     }
@@ -75,7 +99,6 @@ export default function InvestmentPage() {
 
   return (
     <div className={styles.profilePage}>
-      {/* Alert display */}
       {errorAlert && (
         <Alert
           type="error"
@@ -126,13 +149,12 @@ export default function InvestmentPage() {
             try {
               await handleInvest(selectedAsset.id, amount);
             } catch (err: any) {
-              // Now we catch the error thrown in handleInvest and update state
               setErrorAlert(
                 err.message === "SERVICE_UNAVAILABLE"
                   ? "Service is currently unavailable"
                   : "Investment failed",
               );
-              throw err; // Re-throw so the modal can handle button states
+              throw err;
             }
           }}
         />

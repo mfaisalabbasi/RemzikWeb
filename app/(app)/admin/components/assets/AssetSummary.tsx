@@ -59,21 +59,6 @@ export const AssetSummary = ({
   asset,
   selectedProductId,
 }: AssetSummaryProps) => {
-  if (!asset) {
-    return (
-      <div
-        className={styles.card}
-        style={{
-          borderRadius: "12px",
-          border: "1px solid #e2e8f0",
-          backgroundColor: "#ffffff",
-        }}
-      >
-        Loading Origination Context...
-      </div>
-    );
-  }
-
   const products: ProductTrancheSummary[] = useMemo(
     () => (Array.isArray(asset?.products) ? asset.products : []),
     [asset?.products],
@@ -93,6 +78,18 @@ export const AssetSummary = ({
     fundingPercent,
     capitalScopeLabel,
   } = useMemo(() => {
+    if (!asset) {
+      return {
+        originatorName: "Originator Entity",
+        submissionDate: "—",
+        displayYield: 0,
+        fundedAmount: 0,
+        targetAmount: 0,
+        fundingPercent: 0,
+        capitalScopeLabel: "Capital Raised",
+      };
+    }
+
     const orgOrPartnerName =
       asset.organization?.legalName ||
       asset.partner?.companyName ||
@@ -185,6 +182,21 @@ export const AssetSummary = ({
       capitalScopeLabel: scopeLabel,
     };
   }, [asset, products, selectedProduct]);
+
+  if (!asset) {
+    return (
+      <div
+        className={styles.card}
+        style={{
+          borderRadius: "12px",
+          border: "1px solid #e2e8f0",
+          backgroundColor: "#ffffff",
+        }}
+      >
+        Loading Origination Context...
+      </div>
+    );
+  }
 
   return (
     <div

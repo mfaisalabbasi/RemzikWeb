@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import styles from "@/app/(app)/partner/styles/PartnerSidebar.module.css";
 import Link from "next/link";
 import clsx from "clsx";
@@ -115,8 +116,9 @@ export default function PartnerSidebar({
   onSelectOrganization,
   switchingOrg = false,
 }: SidebarProps) {
-  const pathname = usePathname();
+  const pathname = usePathname() || "";
   const router = useRouter();
+  const [signingOut, setSigningOut] = useState(false);
 
   const visibleItems = orgRole
     ? navItems.filter((item) => item.orgRoles.includes(orgRole))
@@ -155,6 +157,8 @@ export default function PartnerSidebar({
   };
 
   const handleLogout = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
     try {
       await logout();
     } catch (err) {
@@ -162,6 +166,7 @@ export default function PartnerSidebar({
     } finally {
       setStoredOrganizationId(null);
       router.push("/auth/login");
+      setSigningOut(false);
     }
   };
 
@@ -259,9 +264,14 @@ export default function PartnerSidebar({
         </nav>
 
         <div className={styles.footer}>
-          <button className={styles.logout} onClick={handleLogout}>
+          <button
+            type="button"
+            className={styles.logout}
+            disabled={signingOut}
+            onClick={() => void handleLogout()}
+          >
             <FiLogOut size={18} />
-            <span>Sign Out</span>
+            <span>{signingOut ? "Signing Out..." : "Sign Out"}</span>
           </button>
         </div>
       </aside>

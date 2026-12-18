@@ -2,6 +2,22 @@
 import React, { useEffect, useState } from "react";
 import styles from "./assets.module.css";
 import { Tag, History } from "lucide-react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 function normalizeArray(payload: any, keys: string[] = []): any[] {
   if (Array.isArray(payload)) return payload;
@@ -26,12 +42,12 @@ export const SecondaryMarketDashboard = ({ assetId }: { assetId: string }) => {
     const fetchMarketData = async () => {
       setLoading(true);
       try {
+        const apiUrl = await getApiUrl();
         const [listRes, tradeRes] = await Promise.all([
-          fetch(
-            `${process.env.NEXT_PUBLIC_API_URL}/secondary-market/listings/asset/${assetId}`,
-            { credentials: "include" },
-          ),
-          fetch(`${process.env.NEXT_PUBLIC_API_URL}/secondary-market/trade`, {
+          fetch(`${apiUrl}/secondary-market/listings/asset/${assetId}`, {
+            credentials: "include",
+          }),
+          fetch(`${apiUrl}/secondary-market/trade`, {
             credentials: "include",
           }),
         ]);
@@ -87,7 +103,6 @@ export const SecondaryMarketDashboard = ({ assetId }: { assetId: string }) => {
 
   return (
     <div className={styles.secondaryContainer}>
-      {/* 1. ACTIVE ORDER BOOK */}
       <div className={styles.card}>
         <div className={styles.cardHeaderInline}>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -145,7 +160,6 @@ export const SecondaryMarketDashboard = ({ assetId }: { assetId: string }) => {
         </div>
       </div>
 
-      {/* 2. RECENT TRADES */}
       <div className={styles.card}>
         <div className={styles.cardHeaderInline}>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>

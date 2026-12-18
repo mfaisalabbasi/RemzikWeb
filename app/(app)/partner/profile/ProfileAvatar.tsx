@@ -13,9 +13,17 @@ const ALLOWED_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"];
 export default function ProfileAvatar({ avatar, setProfile }: any) {
   const fileRef = useRef<HTMLInputElement>(null);
   const { showAlert } = useAlert();
+  const activeRef = useRef(true);
 
   const [displaySrc, setDisplaySrc] = useState<string>(avatar || remzik.src);
   const [isProcessing, setIsProcessing] = useState(false);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isProcessing) {
@@ -36,10 +44,14 @@ export default function ProfileAvatar({ avatar, setProfile }: any) {
 
     const objectUrl = URL.createObjectURL(file);
     try {
-      setIsProcessing(true);
-      setDisplaySrc(objectUrl);
+      if (activeRef.current) {
+        setIsProcessing(true);
+        setDisplaySrc(objectUrl);
+      }
 
       const response: any = await uploadAvatar(file);
+      if (!activeRef.current) return;
+
       const serverUrl = response?.avatarUrl || response?.url || avatar;
 
       if (serverUrl) {
@@ -50,13 +62,16 @@ export default function ProfileAvatar({ avatar, setProfile }: any) {
 
       showAlert("success", "Avatar updated successfully!");
     } catch (err) {
+      if (!activeRef.current) return;
       console.error(err);
       setDisplaySrc(avatar || remzik.src);
       showAlert("error", "Upload failed. Please try again.");
     } finally {
       URL.revokeObjectURL(objectUrl);
-      setIsProcessing(false);
-      if (fileRef.current) fileRef.current.value = "";
+      if (activeRef.current) {
+        setIsProcessing(false);
+        if (fileRef.current) fileRef.current.value = "";
+      }
     }
   };
 

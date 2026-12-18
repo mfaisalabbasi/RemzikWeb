@@ -14,17 +14,24 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchUser = async () => {
       try {
         const data = await getCurrentUser();
-        setUser(data);
+        if (active) setUser(data);
       } catch (error) {
         console.error("Failed to fetch user context", error);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
+
     fetchUser();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading) {
@@ -40,7 +47,6 @@ export default function DashboardPage() {
 
   return (
     <div className={styles.dashboardContainer}>
-      {/* Welcome Banner Header */}
       <div className={styles.welcomeBanner}>
         <div>
           <div className={styles.welcomeSub}>
@@ -57,7 +63,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Passing the real user data from your API */}
       <KycAlert user={user} />
 
       <KPICards />

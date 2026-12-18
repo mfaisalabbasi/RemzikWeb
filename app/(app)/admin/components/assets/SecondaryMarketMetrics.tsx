@@ -2,6 +2,22 @@
 import React, { useEffect, useState } from "react";
 import styles from "./assets.module.css";
 import { BarChart3, ArrowUpRight, Zap, RefreshCw } from "lucide-react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 interface SecondaryMetricsProps {
   assetId: string;
@@ -12,25 +28,32 @@ export const SecondaryMarketMetrics = ({ assetId }: SecondaryMetricsProps) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const fetchSecondaryData = async () => {
       try {
-        // Assuming your secondary module has a stats endpoint per asset
-        const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/secondary/stats/${assetId}`,
-          {
-            credentials: "include",
-          },
-        );
+        const apiUrl = await getApiUrl();
+        const res = await fetch(`${apiUrl}/secondary/stats/${assetId}`, {
+          credentials: "include",
+        });
         const data = await res.json();
-        setMetrics(data);
+        if (active) setMetrics(data);
       } catch (err) {
         console.error("Secondary Market Fetch Error:", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
-    if (assetId) fetchSecondaryData();
+    if (assetId) {
+      fetchSecondaryData();
+    } else {
+      setLoading(false);
+    }
+
+    return () => {
+      active = false;
+    };
   }, [assetId]);
 
   return (

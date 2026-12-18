@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./styles/Profile.module.css";
 import ProfileForm from "./ProfileForm";
 import ProfileStats from "./ProfileStats";
@@ -25,9 +25,19 @@ export default function PartnerProfilePage() {
   );
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const activeRef = useRef(true);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
 
   const fetchData = useCallback(async () => {
-    setErrorMsg(null);
+    if (activeRef.current) {
+      setErrorMsg(null);
+    }
     const activeOrgId = getStoredOrganizationId();
 
     try {
@@ -36,6 +46,8 @@ export default function PartnerProfilePage() {
         getProfileStats(activeOrgId),
         getMyOrganization().catch(() => null),
       ]);
+
+      if (!activeRef.current) return;
 
       if (orgResult.status === "fulfilled" && orgResult.value) {
         setOrgContext(orgResult.value);
@@ -61,6 +73,7 @@ export default function PartnerProfilePage() {
         setStats(null);
       }
     } catch (err: any) {
+      if (!activeRef.current) return;
       console.error("Failed to fetch profile data:", err);
       setErrorMsg(
         err?.response?.data?.message ||
@@ -68,7 +81,9 @@ export default function PartnerProfilePage() {
           "Unable to load profile data.",
       );
     } finally {
-      setLoading(false);
+      if (activeRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 

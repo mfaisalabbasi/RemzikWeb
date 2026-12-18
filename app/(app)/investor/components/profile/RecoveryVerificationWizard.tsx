@@ -2,6 +2,22 @@
 
 import { useState } from "react";
 import styles from "./RecoveryModule.module.css";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 interface RecoveryVerificationWizardProps {
   requestId: string;
@@ -39,14 +55,12 @@ export default function RecoveryVerificationWizard({
         payload.append("document", formData.documentFile);
       if (formData.selfieFile) payload.append("selfie", formData.selfieFile);
 
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/recovery/verification`,
-        {
-          method: "POST",
-          credentials: "include",
-          body: payload,
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/recovery/verification`, {
+        method: "POST",
+        credentials: "include",
+        body: payload,
+      });
 
       const result = await res.json();
       if (!res.ok) {
@@ -71,7 +85,6 @@ export default function RecoveryVerificationWizard({
           <span className={styles.badge}>Step {step} of 2</span>
         </div>
 
-        {/* Step 1: Document Upload */}
         {step === 1 && (
           <div className={styles.stepContent}>
             <p className={styles.subtext}>
@@ -119,7 +132,6 @@ export default function RecoveryVerificationWizard({
           </div>
         )}
 
-        {/* Step 2: Biometrics / Selfie & Final Submission */}
         {step === 2 && (
           <div className={styles.stepContent}>
             <p className={styles.subtext}>

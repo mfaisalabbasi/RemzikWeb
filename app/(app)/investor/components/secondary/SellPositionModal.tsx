@@ -1,18 +1,52 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { TradeInput, MarketPosition } from "./types";
 import styles from "./secondary.module.css";
 import { ethers } from "ethers";
 import { Loader2, X, ShieldCheck } from "lucide-react";
 import api from "@/app/integrations/lib/axios";
 import { useAppWallet } from "@/app/integrations/context/WalletContext";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
 
-const CONFIG = {
-  MARKETPLACE_ADDRESS: process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS || "",
-  STABLECOIN_ADDRESS: process.env.NEXT_PUBLIC_STABLECOIN_ADDRESS || "",
-  TARGET_CHAIN_ID: Number(process.env.NEXT_PUBLIC_TARGET_CHAIN_ID || 31337),
-};
+const DEFAULT_CHAIN_ID = Number(
+  process.env.NEXT_PUBLIC_LOCAL_CHAIN_ID ||
+    process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+    31337,
+);
+
+const DEFAULT_MARKETPLACE_ADDRESS =
+  process.env.NEXT_PUBLIC_LOCAL_MARKETPLACE_ADDRESS ||
+  process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS ||
+  "0xA51c1fc2f0D1a1b8494Ed1FE312d7C3a78Ed91C0";
+
+const DEFAULT_STABLECOIN_ADDRESS =
+  process.env.NEXT_PUBLIC_LOCAL_STABLECOIN_ADDRESS ||
+  process.env.NEXT_PUBLIC_STABLECOIN_ADDRESS ||
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+
+async function getListingRuntimeConfig(): Promise<{
+  chainId: number;
+  marketplaceAddress: string;
+  stablecoinAddress: string;
+}> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return {
+      chainId: Number(cfg.chainId || DEFAULT_CHAIN_ID),
+      marketplaceAddress:
+        cfg.contracts?.marketplace || DEFAULT_MARKETPLACE_ADDRESS,
+      stablecoinAddress:
+        cfg.contracts?.stablecoin || DEFAULT_STABLECOIN_ADDRESS,
+    };
+  } catch {
+    return {
+      chainId: DEFAULT_CHAIN_ID,
+      marketplaceAddress: DEFAULT_MARKETPLACE_ADDRESS,
+      stablecoinAddress: DEFAULT_STABLECOIN_ADDRESS,
+    };
+  }
+}
 
 type TrancheAwarePosition = MarketPosition & {
   reservedUnits?: number;
@@ -29,9 +63,10 @@ type TrancheAwarePosition = MarketPosition & {
 
 interface Props {
   position: TrancheAwarePosition;
-  tokenAddress: string;
+  tokenAddress?: string;
   onClose: () => void;
-  onSell: (trade: TradeInput) => void;
+  onSell?: (trade: TradeInput) => void;
+  onSuccess?: () => Promise<void> | void;
 }
 
 const isValidEvmAddress = (address?: string | null): boolean =>
@@ -42,6 +77,7 @@ export default function SellPositionModal({
   tokenAddress,
   onClose,
   onSell,
+  onSuccess,
 }: Props) {
   const reserved = position.reservedUnits || 0;
   const available = position.quantity - reserved;
@@ -63,15 +99,50 @@ export default function SellPositionModal({
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // 🚀 Secure Enclave Iframe State
   const [signUrl, setSignUrl] = useState<string | null>(null);
   const [activeListingId, setActiveListingId] = useState<string | null>(null);
+  const signerIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const activeListingIdRef = useRef<string | null>(null);
+  const handledTxHashRef = useRef<string | null>(null);
+  const latestCallbacksRef = useRef({
+    onClose,
+    onSell,
+    onSuccess,
+    quantity,
+    price,
+    activeListingId,
+  });
+
+  latestCallbacksRef.current = {
+    onClose,
+    onSell,
+    onSuccess,
+    quantity,
+    price,
+    activeListingId,
+  };
 
   const { userWalletAddress } = useAppWallet();
 
-  // 🚀 Listen for postMessage from /auth/sign iframe
   useEffect(() => {
+    let active = true;
+
     const handleMessage = async (event: MessageEvent) => {
+      if (!active) return;
+      if (
+        typeof window !== "undefined" &&
+        event.origin &&
+        event.origin !== window.location.origin
+      ) {
+        return;
+      }
+      if (
+        signerIframeRef.current?.contentWindow &&
+        event.source !== signerIframeRef.current.contentWindow
+      ) {
+        return;
+      }
+
       try {
         let data = event.data;
         if (typeof data === "string") {
@@ -85,12 +156,41 @@ export default function SellPositionModal({
         if (!data || typeof data !== "object") return;
 
         if (data.type === "TX_SUCCESS" && data.txHash) {
-          const lId = activeListingId || data.listingId;
-          const txHash = data.txHash;
+          const txHash = String(data.txHash);
+          if (handledTxHashRef.current === txHash) return;
+          handledTxHashRef.current = txHash;
+
+          const {
+            onClose: closeModal,
+            onSell: emitSell,
+            onSuccess: refreshMarket,
+            quantity: qty,
+            price: unitPrice,
+            activeListingId: stateListingId,
+          } = latestCallbacksRef.current;
+
+          const lId =
+            activeListingIdRef.current || stateListingId || data.listingId;
+
+          // Close signer and modal immediately so user lands right back on the market
+          setSignUrl(null);
+          setIsProcessing(false);
+          setActiveListingId(null);
+          activeListingIdRef.current = null;
+
+          emitSell?.({
+            assetId: position.assetId,
+            productId: resolvedProductId,
+            type: "sell",
+            quantity: qty,
+            price: unitPrice,
+          } as TradeInput);
+
+          closeModal();
 
           if (lId) {
             try {
-              await api.post(`/secondary-market/listings/confirm`, {
+              await api.post("/secondary-market/listings/confirm", {
                 listingId: lId,
                 txHash,
               });
@@ -99,19 +199,13 @@ export default function SellPositionModal({
             }
           }
 
-          setSignUrl(null);
-          setIsProcessing(false);
-          onSell({
-            assetId: position.assetId,
-            productId: resolvedProductId,
-            type: "sell",
-            quantity,
-            price,
-          } as TradeInput);
-          onClose();
+          await refreshMarket?.();
         } else if (data.type === "TX_FAILED") {
+          if (!active) return;
           setSignUrl(null);
           setIsProcessing(false);
+          setActiveListingId(null);
+          activeListingIdRef.current = null;
           setErrorMsg(data.error || "Transaction was rejected or failed.");
         }
       } catch {
@@ -120,16 +214,11 @@ export default function SellPositionModal({
     };
 
     window.addEventListener("message", handleMessage);
-    return () => window.removeEventListener("message", handleMessage);
-  }, [
-    activeListingId,
-    onClose,
-    onSell,
-    position.assetId,
-    resolvedProductId,
-    price,
-    quantity,
-  ]);
+    return () => {
+      active = false;
+      window.removeEventListener("message", handleMessage);
+    };
+  }, [position.assetId, resolvedProductId]);
 
   const handleCreateListing = async () => {
     if (quantity <= 0 || quantity > available) {
@@ -151,7 +240,9 @@ export default function SellPositionModal({
     setIsProcessing(true);
 
     try {
-      // 1. PREPARE: Get Listing ID from Backend (scoped to tranche productId when available)
+      const { chainId, marketplaceAddress, stablecoinAddress } =
+        await getListingRuntimeConfig();
+
       const prepRes = await api.post("/secondary-market/listings/prepare", {
         assetId: position.assetId,
         ...(resolvedProductId ? { productId: resolvedProductId } : {}),
@@ -164,9 +255,10 @@ export default function SellPositionModal({
       if (!listingId) {
         throw new Error("Failed to obtain listing ID from preparation intent.");
       }
+      activeListingIdRef.current = listingId;
+      handledTxHashRef.current = null;
       setActiveListingId(listingId);
 
-      // 2. FETCH PRIVY CUSTOM TOKEN
       const tokenRes = await api.get("/auth/privy-token", {
         withCredentials: true,
       });
@@ -176,14 +268,13 @@ export default function SellPositionModal({
         throw new Error("Failed to authenticate secure signing session.");
       }
 
-      // 3. CONSTRUCT PAYLOAD
       const unitsToSellBigInt = BigInt(Math.floor(quantity));
 
       const erc20Interface = new ethers.Interface([
         "function approve(address spender, uint256 amount) external returns (bool)",
       ]);
       const approvalData = erc20Interface.encodeFunctionData("approve", [
-        CONFIG.MARKETPLACE_ADDRESS,
+        marketplaceAddress,
         unitsToSellBigInt,
       ]);
 
@@ -194,7 +285,7 @@ export default function SellPositionModal({
       const txData = marketInterface.encodeFunctionData("createListing", [
         listingId,
         resolvedTokenAddress,
-        CONFIG.STABLECOIN_ADDRESS,
+        stablecoinAddress,
         unitsToSellBigInt,
         ethers.parseUnits(price.toString(), 6),
       ]);
@@ -205,19 +296,18 @@ export default function SellPositionModal({
           data: approvalData,
         },
         txPayload: {
-          to: CONFIG.MARKETPLACE_ADDRESS,
+          to: marketplaceAddress,
           data: txData,
-          chainId: CONFIG.TARGET_CHAIN_ID,
+          chainId,
         },
         expectedStablecoinAddress: resolvedTokenAddress,
         expectedStablecoinAmount: unitsToSellBigInt.toString(),
-        expectedVaultAddress: CONFIG.MARKETPLACE_ADDRESS,
+        expectedVaultAddress: marketplaceAddress,
       };
 
       const encodedPayload = encodeURIComponent(JSON.stringify(payload));
       const expectedWallet = userWalletAddress || "";
 
-      // 4. Construct URL with all required authentication parameters
       let url = `/auth/sign?payload=${encodedPayload}&listingId=${encodeURIComponent(
         listingId,
       )}&autoAuth=true`;
@@ -229,7 +319,6 @@ export default function SellPositionModal({
         url += `&token=${encodeURIComponent(token)}`;
       }
 
-      // 5. Open embedded iframe modal
       setSignUrl(url);
       setIsProcessing(false);
     } catch (err: any) {
@@ -244,80 +333,81 @@ export default function SellPositionModal({
 
   return (
     <>
-      <div className={styles.modalOverlay}>
-        <div className={styles.modalPanel}>
-          <div className={styles.modalTitle}>
-            List {position.assetTitle}
-            {resolvedTrancheName ? ` — ${resolvedTrancheName}` : ""}
-          </div>
+      {!signUrl && (
+        <div className={styles.modalOverlay}>
+          <div className={styles.modalPanel}>
+            <div className={styles.modalTitle}>
+              List {position.assetTitle}
+              {resolvedTrancheName ? ` — ${resolvedTrancheName}` : ""}
+            </div>
 
-          <div className={styles.field}>
-            <label>Quantity (Available: {available})</label>
-            <input
-              type="number"
-              value={quantity}
-              min={1}
-              max={available}
-              onChange={(e) => setQuantity(Number(e.target.value))}
-            />
-            {reserved > 0 && (
-              <small className={styles.hint}>
-                ({reserved} units already listed)
-              </small>
+            <div className={styles.field}>
+              <label>Quantity (Available: {available})</label>
+              <input
+                type="number"
+                value={quantity}
+                min={1}
+                max={available}
+                onChange={(e) => setQuantity(Number(e.target.value))}
+              />
+              {reserved > 0 && (
+                <small className={styles.hint}>
+                  ({reserved} units already listed)
+                </small>
+              )}
+            </div>
+
+            <div className={styles.field}>
+              <label>Price per unit (SAR)</label>
+              <input
+                type="number"
+                value={price}
+                min={0.01}
+                step={0.01}
+                onChange={(e) => setPrice(Number(e.target.value))}
+              />
+            </div>
+
+            {errorMsg && (
+              <p
+                style={{
+                  color: "#ef4444",
+                  fontSize: "12px",
+                  marginTop: "8px",
+                  fontWeight: "600",
+                }}
+              >
+                {errorMsg}
+              </p>
             )}
-          </div>
 
-          <div className={styles.field}>
-            <label>Price per unit (SAR)</label>
-            <input
-              type="number"
-              value={price}
-              min={0.01}
-              step={0.01}
-              onChange={(e) => setPrice(Number(e.target.value))}
-            />
-          </div>
-
-          {errorMsg && (
-            <p
-              style={{
-                color: "#ef4444",
-                fontSize: "12px",
-                marginTop: "8px",
-                fontWeight: "600",
-              }}
-            >
-              {errorMsg}
-            </p>
-          )}
-
-          <div className={styles.modalActions}>
-            <button
-              className={styles.ctaGhost}
-              onClick={onClose}
-              disabled={isProcessing}
-            >
-              Cancel
-            </button>
-            <button
-              className={styles.ctaPrimary}
-              onClick={handleCreateListing}
-              disabled={isProcessing}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "6px",
-              }}
-            >
-              {isProcessing && <Loader2 size={14} className="animate-spin" />}
-              {isProcessing ? "Preparing..." : "List On-Chain"}
-            </button>
+            <div className={styles.modalActions}>
+              <button
+                className={styles.ctaGhost}
+                onClick={onClose}
+                disabled={isProcessing}
+              >
+                Cancel
+              </button>
+              <button
+                className={styles.ctaPrimary}
+                onClick={handleCreateListing}
+                disabled={isProcessing}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                }}
+              >
+                {isProcessing && <Loader2 size={14} className="animate-spin" />}
+                {isProcessing ? "Preparing..." : "List On-Chain"}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Shared Institutional White/Emerald Secure Enclave Iframe Overlay */}
       {signUrl && (
         <div
           style={{
@@ -349,7 +439,6 @@ export default function SellPositionModal({
               fontFamily: "Plus Jakarta Sans, sans-serif",
             }}
           >
-            {/* Modal Header Bar */}
             <div
               style={{
                 display: "flex",
@@ -387,7 +476,12 @@ export default function SellPositionModal({
               </div>
 
               <button
-                onClick={() => setSignUrl(null)}
+                onClick={() => {
+                  setSignUrl(null);
+                  setIsProcessing(false);
+                  setActiveListingId(null);
+                  activeListingIdRef.current = null;
+                }}
                 style={{
                   background: "#ffffff",
                   border: "1px solid #cbd5e1",
@@ -408,6 +502,7 @@ export default function SellPositionModal({
             </div>
 
             <iframe
+              ref={signerIframeRef}
               src={signUrl}
               style={{
                 flex: 1,

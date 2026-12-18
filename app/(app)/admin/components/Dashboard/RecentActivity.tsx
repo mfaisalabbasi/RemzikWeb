@@ -1,21 +1,39 @@
 "use client";
 
-import { Activity, ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import styles from "./Dashbaord.module.css";
 import { useEffect, useState, useMemo } from "react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export const RecentActivity = () => {
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
 
-  // Configuration for visibility
   const INITIAL_LIMIT = 3;
 
   useEffect(() => {
+    let active = true;
+
     const fetchLogs = async () => {
       try {
-        const res = await fetch("http://localhost:4000/api/audit", {
+        const apiUrl = await getApiUrl();
+        const res = await fetch(`${apiUrl}/audit`, {
           credentials: "include",
           headers: {
             Accept: "application/json",
@@ -27,20 +45,25 @@ export const RecentActivity = () => {
         const data = await res.json();
         const auditArray = Array.isArray(data) ? data : data.data;
 
-        if (Array.isArray(auditArray)) {
+        if (active && Array.isArray(auditArray)) {
           setLogs(auditArray);
         }
       } catch (err) {
         console.error("Failed to fetch audit logs:", err);
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     };
 
     fetchLogs();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Compute which logs to show based on the toggle state
   const displayedLogs = useMemo(() => {
     return showAll ? logs : logs.slice(0, INITIAL_LIMIT);
   }, [logs, showAll]);
@@ -164,7 +187,7 @@ export const RecentActivity = () => {
               fontSize: "0.8rem",
               color: "#94a3b8",
               textAlign: "center",
-              paddingTop: "20px", // ✅ Correct
+              paddingTop: "20px",
               paddingBottom: "20px",
             }}
           >

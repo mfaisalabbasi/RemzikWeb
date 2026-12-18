@@ -69,7 +69,6 @@ export const uploadAvatar = async (
   const res = await api.post("/partners/profile/avatar", formData, {
     headers: {
       ...getOrgHeaders(overrideOrgId),
-      "Content-Type": "multipart/form-data",
     },
     withCredentials: true,
   });

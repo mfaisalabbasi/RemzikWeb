@@ -13,7 +13,13 @@ import {
 import api from "@/app/integrations/lib/axios";
 import styles from "./Dashboard.module.css";
 
-export default function KycAlert({ user }: { user: any }) {
+export default function KycAlert({
+  user,
+  onSubmitted,
+}: {
+  user: any;
+  onSubmitted?: () => void | Promise<void>;
+}) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -49,11 +55,14 @@ export default function KycAlert({ user }: { user: any }) {
         headers: { "Content-Type": "multipart/form-data" },
       });
 
-      window.location.reload();
+      setFiles({ idDocument: null, addressProof: null });
+      setIsModalOpen(false);
+      await onSubmitted?.();
     } catch (err: any) {
       console.error("KYC Vault Error:", err.response?.data);
-      setIsUploading(false);
       alert(err.response?.data?.message || "Verification sync failed.");
+    } finally {
+      setIsUploading(false);
     }
   };
 
@@ -61,7 +70,6 @@ export default function KycAlert({ user }: { user: any }) {
 
   return (
     <>
-      {/* --- INSTITUTIONAL BANNER --- */}
       <div className={styles.alertContainer}>
         <div className={styles.accentLine} />
         <div className={styles.contentWrapper}>
@@ -97,7 +105,6 @@ export default function KycAlert({ user }: { user: any }) {
         </div>
       </div>
 
-      {/* --- SECURE VAULT MODAL (PORTAL) --- */}
       {isModalOpen &&
         createPortal(
           <div
@@ -126,7 +133,6 @@ export default function KycAlert({ user }: { user: any }) {
               </div>
 
               <div className={styles.modalBody}>
-                {/* ID Document Slot */}
                 <div className={styles.fileSlot}>
                   <label className={styles.inputLabel}>
                     1. Government ID (Passport / National ID)
@@ -157,7 +163,6 @@ export default function KycAlert({ user }: { user: any }) {
                   </div>
                 </div>
 
-                {/* Address Slot */}
                 <div className={styles.fileSlot}>
                   <label className={styles.inputLabel}>
                     2. Proof of Residence (Official Utility Bill / Bank

@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./Wallet.module.css";
+import api from "@/app/integrations/lib/axios";
 import { useAlert } from "@/app/integrations/Alert/AlertContext";
 import { formatCurrency } from "@/app/integrations/utils/currency";
 import { ArrowUpRight, Plus, X } from "lucide-react";
@@ -26,32 +27,43 @@ export default function WalletActions({
   const [payoutAmount, setPayoutAmount] = useState("");
   const [submittingPayout, setSubmittingPayout] = useState(false);
   const { showAlert } = useAlert();
+  const activeRef = useRef(true);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+      }
+    };
+  }, []);
+
   const isPartner = role === "PARTNER";
   const maxAvailable = Math.max(0, Number(availableBalance) || 0);
 
   const handleDummyDeposit = async () => {
+    if (loading) return;
     setLoading(true);
     try {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/wallet/dummy-topup`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ amount: 5000 }),
-          credentials: "include",
-        },
-      );
-
-      if (!res.ok) throw new Error("Deposit failed");
+      await api.post("/wallet/dummy-topup", { amount: 5000 });
+      if (!activeRef.current) return;
       showAlert(
         "success",
         `${formatCurrency(5000, currency)} added to wallet.`,
       );
-      setTimeout(() => onRefresh(), 500);
+      refreshTimerRef.current = setTimeout(() => {
+        if (activeRef.current) onRefresh();
+      }, 500);
     } catch (err) {
-      showAlert("error", "Failed to process deposit.");
+      if (activeRef.current) {
+        showAlert("error", "Failed to process deposit.");
+      }
     } finally {
-      setLoading(false);
+      if (activeRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -65,6 +77,7 @@ export default function WalletActions({
   };
 
   const handleConfirmPayout = async () => {
+    if (submittingPayout) return;
     const numericAmount = Number(payoutAmount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       showAlert("error", "Enter a valid payout amount greater than zero.");
@@ -83,6 +96,7 @@ export default function WalletActions({
       if (onRequestPayout) {
         await onRequestPayout(numericAmount);
       }
+      if (!activeRef.current) return;
       showAlert(
         "success",
         `Corporate payout request for ${formatCurrency(numericAmount, currency)} submitted for settlement.`,
@@ -91,14 +105,18 @@ export default function WalletActions({
       setPayoutAmount("");
       onRefresh();
     } catch (err: any) {
-      showAlert(
-        "error",
-        err?.response?.data?.message ||
-          err?.message ||
-          "Unable to submit corporate payout request.",
-      );
+      if (activeRef.current) {
+        showAlert(
+          "error",
+          err?.response?.data?.message ||
+            err?.message ||
+            "Unable to submit corporate payout request.",
+        );
+      }
     } finally {
-      setSubmittingPayout(false);
+      if (activeRef.current) {
+        setSubmittingPayout(false);
+      }
     }
   };
 

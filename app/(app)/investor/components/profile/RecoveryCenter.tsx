@@ -1,8 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import styles from "./RecoveryModule.module.css";
 import RecoveryVerificationWizard from "./RecoveryVerificationWizard";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export interface RecoveryRequest {
   id: string;
@@ -29,48 +45,51 @@ export default function RecoveryCenter() {
   const [isVerifying, setIsVerifying] = useState(false);
   const [successScreen, setSuccessScreen] = useState(false);
 
-  const fetchStatus = async () => {
+  const fetchStatus = useCallback(async (isActive?: () => boolean) => {
+    const canUpdate = () => (isActive ? isActive() : true);
     try {
-      setErrorMsg(null);
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/recovery/status`,
-        {
-          credentials: "include",
-        },
-      );
+      if (canUpdate()) setErrorMsg(null);
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/recovery/status`, {
+        credentials: "include",
+      });
       if (!res.ok) {
         throw new Error(`Failed to load recovery status (${res.status})`);
       }
       const data = await res.json();
       const activeRequest =
         data?.request || (Array.isArray(data) ? data[0] : null);
-      setRequest(activeRequest);
+      if (canUpdate()) setRequest(activeRequest);
     } catch (err: any) {
-      console.error("Failed to load recovery status", err);
-      setErrorMsg(err?.message || "Unable to load recovery status.");
+      if (canUpdate()) {
+        console.error("Failed to load recovery status", err);
+        setErrorMsg(err?.message || "Unable to load recovery status.");
+      }
     } finally {
-      setLoading(false);
+      if (canUpdate()) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchStatus();
-  }, []);
+    let active = true;
+    fetchStatus(() => active);
+    return () => {
+      active = false;
+    };
+  }, [fetchStatus]);
 
   const handleStartRecovery = async () => {
     try {
       setIsInitializing(true);
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/recovery/request`,
-        {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            reason: "Loss of device/privy access",
-          }),
-        },
-      );
+      const apiUrl = await getApiUrl();
+      const res = await fetch(`${apiUrl}/recovery/request`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reason: "Loss of device/privy access",
+        }),
+      });
 
       const data = await res.json();
       if (!res.ok) {

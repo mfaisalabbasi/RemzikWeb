@@ -18,6 +18,23 @@ interface Props {
   document: any;
 }
 
+function isSafeDownloadUrl(url?: unknown): url is string {
+  if (typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === "https:" ||
+      parsed.protocol === "http:" ||
+      parsed.protocol === "blob:"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export default function DocumentDetailDrawer({
   open,
   onClose,
@@ -34,8 +51,7 @@ export default function DocumentDetailDrawer({
 
   if (!document) return null;
 
-  const hasValidUrl =
-    typeof document?.url === "string" && document.url.trim().length > 0;
+  const hasValidUrl = isSafeDownloadUrl(document?.url);
 
   return (
     <>
@@ -115,7 +131,7 @@ export default function DocumentDetailDrawer({
           {hasValidUrl && (
             <div className={styles.section}>
               <a
-                href={document.url}
+                href={document.url.trim()}
                 target="_blank"
                 rel="noopener noreferrer"
                 download={document.title}

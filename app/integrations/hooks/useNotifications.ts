@@ -4,6 +4,13 @@ import { useEffect, useState, useRef, useMemo } from "react";
 import { io, Socket } from "socket.io-client";
 import { useAlert } from "../Alert/AlertContext";
 import { NotificationItem } from "@/app/integrations/types/notification";
+import { resolveRuntimeConfig } from "../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
 
 export const useNotifications = (userId: string | undefined, role?: string) => {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -44,10 +51,20 @@ export const useNotifications = (userId: string | undefined, role?: string) => {
     if (!userId) return;
     let isMounted = true;
 
-    const load = async () => {
+    const init = async () => {
+      let resolvedApiUrl = DEFAULT_API_URL;
+      try {
+        const cfg = await resolveRuntimeConfig();
+        if (cfg.apiUrl) {
+          resolvedApiUrl = cfg.apiUrl.replace(/\/+$/, "");
+        }
+      } catch {
+        resolvedApiUrl = DEFAULT_API_URL;
+      }
+
       try {
         const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/notifications?role=${role || ""}`,
+          `${resolvedApiUrl}/notifications?role=${encodeURIComponent(role || "")}`,
           { credentials: "include" },
         );
         const data = await res.json();
@@ -57,55 +74,56 @@ export const useNotifications = (userId: string | undefined, role?: string) => {
       } finally {
         if (isMounted) setLoading(false);
       }
-    };
-    load();
 
-    const socketUrl = (process.env.NEXT_PUBLIC_API_URL as string).replace(
-      "/api",
-      "",
-    );
-    const cleanRole = role?.toLowerCase().trim().replace(/s$/, "");
-
-    socketRef.current = io(`${socketUrl}/notifications`, {
-      query: { userId, role: cleanRole },
-      transports: ["websocket"],
-      withCredentials: true,
-    });
-
-    const inject = (data: any, forceBcast = false) => {
       if (!isMounted) return;
 
-      const isB = forceBcast || data.isBroadcast === true;
-      const rawId = data.id?.toString() || Date.now().toString();
+      const socketUrl = resolvedApiUrl.replace(/\/api\/?$/, "");
+      const cleanRole = role?.toLowerCase().trim().replace(/s$/, "");
 
-      const finalId = isB
-        ? rawId.startsWith("bcast-")
-          ? rawId
-          : `bcast-${rawId}`
-        : rawId;
-
-      setNotifications((prev) => {
-        if (prev.some((n) => n.id.toString() === finalId)) return prev;
-
-        setTimeout(
-          () => showAlert(isB ? "info" : "success", data.title || "New Update"),
-          50,
-        );
-
-        const newEntry: NotificationItem = {
-          ...data,
-          id: finalId,
-          isBroadcast: isB,
-          read: false,
-          createdAt: data.createdAt || new Date().toISOString(),
-        };
-        return [newEntry, ...prev];
+      socketRef.current = io(`${socketUrl}/notifications`, {
+        query: { userId, role: cleanRole },
+        transports: ["websocket"],
+        withCredentials: true,
       });
+
+      const inject = (data: any, forceBcast = false) => {
+        if (!isMounted) return;
+
+        const isB = forceBcast || data.isBroadcast === true;
+        const rawId = data.id?.toString() || Date.now().toString();
+
+        const finalId = isB
+          ? rawId.startsWith("bcast-")
+            ? rawId
+            : `bcast-${rawId}`
+          : rawId;
+
+        setNotifications((prev) => {
+          if (prev.some((n) => n.id.toString() === finalId)) return prev;
+
+          setTimeout(
+            () =>
+              showAlert(isB ? "info" : "success", data.title || "New Update"),
+            50,
+          );
+
+          const newEntry: NotificationItem = {
+            ...data,
+            id: finalId,
+            isBroadcast: isB,
+            read: false,
+            createdAt: data.createdAt || new Date().toISOString(),
+          };
+          return [newEntry, ...prev];
+        });
+      };
+
+      socketRef.current.on("broadcast:general", (d) => inject(d, true));
+      socketRef.current.on("broadcast:targeted", (d) => inject(d, true));
+      socketRef.current.on("new_notification", (d) => inject(d, false));
     };
 
-    socketRef.current.on("broadcast:general", (d) => inject(d, true));
-    socketRef.current.on("broadcast:targeted", (d) => inject(d, true));
-    socketRef.current.on("new_notification", (d) => inject(d, false));
+    init();
 
     return () => {
       isMounted = false;

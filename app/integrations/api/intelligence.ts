@@ -1,3 +1,5 @@
+import { resolveRuntimeConfig } from "../../integrations/lib/runtime-config";
+
 export type IntelligenceType = "REPORT" | "INSIGHT" | "INTERVIEW" | "VIDEO";
 
 export type IntelligencePillar =
@@ -47,9 +49,20 @@ export interface UpsertIntelligencePayload {
   isFeatured: boolean;
 }
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
-  "http://localhost:5557";
+const DEFAULT_API_BASE = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiBase(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_BASE).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_BASE;
+  }
+}
 
 function getAuthHeaders(token?: string): HeadersInit {
   const resolvedToken =
@@ -72,13 +85,14 @@ export async function fetchPublicIntelligence(params?: {
   featured?: boolean;
   search?: string;
 }): Promise<IntelligencePost[]> {
+  const apiBase = await getApiBase();
   const qs = new URLSearchParams();
   if (params?.type) qs.set("type", params.type);
   if (params?.pillar) qs.set("pillar", params.pillar);
   if (params?.featured) qs.set("featured", "true");
   if (params?.search) qs.set("search", params.search);
 
-  const url = `${API_BASE}/intelligence${qs.toString() ? `?${qs.toString()}` : ""}`;
+  const url = `${apiBase}/intelligence${qs.toString() ? `?${qs.toString()}` : ""}`;
   const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to load Intelligence posts");
   return res.json();
@@ -87,7 +101,8 @@ export async function fetchPublicIntelligence(params?: {
 export async function fetchPublicIntelligenceBySlug(
   slug: string,
 ): Promise<IntelligencePost> {
-  const res = await fetch(`${API_BASE}/intelligence/${slug}`, {
+  const apiBase = await getApiBase();
+  const res = await fetch(`${apiBase}/intelligence/${slug}`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Publication not found");
@@ -97,7 +112,8 @@ export async function fetchPublicIntelligenceBySlug(
 export async function fetchAdminIntelligence(
   token?: string,
 ): Promise<IntelligencePost[]> {
-  const res = await fetch(`${API_BASE}/intelligence/admin/all`, {
+  const apiBase = await getApiBase();
+  const res = await fetch(`${apiBase}/intelligence/admin/all`, {
     headers: getAuthHeaders(token),
     credentials: "include",
     cache: "no-store",
@@ -113,7 +129,8 @@ export async function createAdminIntelligence(
   payload: UpsertIntelligencePayload,
   token?: string,
 ): Promise<IntelligencePost> {
-  const res = await fetch(`${API_BASE}/intelligence/admin`, {
+  const apiBase = await getApiBase();
+  const res = await fetch(`${apiBase}/intelligence/admin`, {
     method: "POST",
     headers: getAuthHeaders(token),
     credentials: "include",
@@ -131,7 +148,8 @@ export async function updateAdminIntelligence(
   payload: Partial<UpsertIntelligencePayload>,
   token?: string,
 ): Promise<IntelligencePost> {
-  const res = await fetch(`${API_BASE}/intelligence/admin/${id}`, {
+  const apiBase = await getApiBase();
+  const res = await fetch(`${apiBase}/intelligence/admin/${id}`, {
     method: "PATCH",
     headers: getAuthHeaders(token),
     credentials: "include",
@@ -148,7 +166,8 @@ export async function deleteAdminIntelligence(
   id: string,
   token?: string,
 ): Promise<void> {
-  const res = await fetch(`${API_BASE}/intelligence/admin/${id}`, {
+  const apiBase = await getApiBase();
+  const res = await fetch(`${apiBase}/intelligence/admin/${id}`, {
     method: "DELETE",
     headers: getAuthHeaders(token),
     credentials: "include",
@@ -164,7 +183,8 @@ export async function subscribeIntelligenceNewsletter(payload: {
   fullName?: string;
   organization?: string;
 }): Promise<{ subscribed: boolean }> {
-  const res = await fetch(`${API_BASE}/intelligence/newsletter/subscribe`, {
+  const apiBase = await getApiBase();
+  const res = await fetch(`${apiBase}/intelligence/newsletter/subscribe`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

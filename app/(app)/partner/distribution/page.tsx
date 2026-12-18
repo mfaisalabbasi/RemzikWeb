@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./styles/Distribution.module.css";
 import DistributionFilter, { TrancheOption } from "./DistributionFilter";
 import DistributionCard from "./DistributionCard";
@@ -92,25 +92,42 @@ export default function PartnerDistributionPage() {
   });
 
   const { showAlert } = useAlert();
+  const activeRef = useRef(true);
 
-  // Foundation 3: Fail closed until an authorized role (ORG_ADMIN or FINANCE) is confirmed
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
+
   const canDistribute = Boolean(
     orgRole && DISTRIBUTION_WRITER_ROLES.includes(orgRole),
   );
 
-  const fetchData = async () => {
-    try {
-      const res = await getPartnerDistribution();
-      setDistributions(flattenDistributionItems(res || []));
-    } catch (err) {
-      console.error(err);
-      showAlert("error", "Unable to load partner distributions.");
-    }
-  };
+  const fetchData = useCallback(
+    async (isActive?: () => boolean) => {
+      const canUpdate = () => (isActive ? isActive() : activeRef.current);
+      try {
+        const res = await getPartnerDistribution();
+        if (!canUpdate()) return;
+        setDistributions(flattenDistributionItems(res || []));
+      } catch (err) {
+        if (!canUpdate()) return;
+        console.error(err);
+        showAlert("error", "Unable to load partner distributions.");
+      }
+    },
+    [showAlert],
+  );
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    let active = true;
+    void fetchData(() => active);
+    return () => {
+      active = false;
+    };
+  }, [fetchData]);
 
   useEffect(() => {
     let active = true;
@@ -217,6 +234,8 @@ export default function PartnerDistributionPage() {
         selectedAsset.productId || undefined,
       );
 
+      if (!activeRef.current) return;
+
       showAlert(
         "success",
         `${formatCurrency(finalPayout, activeCurrency)} queued for distribution${
@@ -229,8 +248,9 @@ export default function PartnerDistributionPage() {
         expenses: "",
         period: getDefaultPeriodLabel(),
       });
-      await fetchData();
+      await fetchData(() => activeRef.current);
     } catch (err: any) {
+      if (!activeRef.current) return;
       console.error("🔥 Distribution Pipeline Crash Error Context:", err);
 
       const backendMessage =
@@ -240,7 +260,9 @@ export default function PartnerDistributionPage() {
         typeof backendMessage === "object" ? backendMessage[0] : backendMessage,
       );
     } finally {
-      setIsLoading(false);
+      if (activeRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 

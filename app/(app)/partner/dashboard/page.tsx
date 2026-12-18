@@ -63,13 +63,16 @@ export default function PartnerDashboardPage() {
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const refreshStatus = useCallback(async () => {
+  const refreshStatus = useCallback(async (isActive?: () => boolean) => {
+    const canUpdate = () => (isActive ? isActive() : true);
     try {
       const [statusRes, userRes, orgRes] = await Promise.all([
         getBusinessProfileStatus().catch(() => null),
         getCurrentUser().catch(() => null),
         getMyOrganization().catch(() => null),
       ]);
+
+      if (!canUpdate()) return;
 
       if (userRes) {
         setUser(userRes);
@@ -108,15 +111,20 @@ export default function PartnerDashboardPage() {
       setCurrency(resolvedCurrency);
       setJurisdiction(resolvedJurisdiction);
     } catch (err) {
+      if (!canUpdate()) return;
       console.error("Context Sync Error:", err);
       setBusinessStatus("UNVERIFIED");
     } finally {
-      setLoading(false);
+      if (canUpdate()) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void refreshStatus();
+    let active = true;
+    void refreshStatus(() => active);
+    return () => {
+      active = false;
+    };
   }, [refreshStatus]);
 
   useEffect(() => {
@@ -145,7 +153,7 @@ export default function PartnerDashboardPage() {
         }
         setProductMap(map);
       } catch (err) {
-        console.error("Dashboard Data Fetch Error:", err);
+        if (active) console.error("Dashboard Data Fetch Error:", err);
       } finally {
         if (active) setIsLoading(false);
       }
@@ -162,7 +170,9 @@ export default function PartnerDashboardPage() {
 
   return (
     <div className={styles.wrapper}>
-      {!loading && user && <KycAlert user={user} />}
+      {!loading && user && (
+        <KycAlert user={user} onSubmitted={() => refreshStatus()} />
+      )}
 
       {(orgName || orgRole) && (
         <div
@@ -240,7 +250,9 @@ export default function PartnerDashboardPage() {
           <BusinessVerification
             status={businessStatus}
             jurisdiction={jurisdiction}
-            onSuccess={refreshStatus}
+            onSuccess={() => {
+              void refreshStatus();
+            }}
           />
         </div>
       )}

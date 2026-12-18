@@ -4,6 +4,22 @@ import { useEffect, useState } from "react";
 import AssetCard from "./AssetCard";
 import { Loader2, AlertCircle } from "lucide-react";
 import styles from "./Asset.module.css";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 interface Asset {
   id: string;
@@ -29,20 +45,31 @@ export default function AssetGrid({ filters }: AssetGridProps) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`${process.env.NEXT_PUBLIC_API_URL}/assets`, {
-      credentials: "include",
-    })
-      .then((res) => {
+    let active = true;
+
+    const loadAssets = async () => {
+      try {
+        const apiUrl = await getApiUrl();
+        const res = await fetch(`${apiUrl}/assets`, {
+          credentials: "include",
+        });
         if (!res.ok) throw new Error("Failed to fetch assets");
-        return res.json();
-      })
-      .then((data) => {
-        setAssets(data);
-      })
-      .catch((err) => {
-        console.error("Error fetching assets:", err);
-      })
-      .finally(() => setLoading(false));
+        const data = await res.json();
+        if (active) {
+          setAssets(Array.isArray(data) ? data : []);
+        }
+      } catch (err) {
+        if (active) console.error("Error fetching assets:", err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    loadAssets();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const filteredAssets = assets.filter((asset) => {

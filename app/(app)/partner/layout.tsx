@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getCurrentUser } from "@/app/integrations/api/auth";
 import {
@@ -91,11 +91,19 @@ export default function PartnerLayout({
   );
   const router = useRouter();
   const pathname = usePathname();
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const { unreadCount } = useNotifications(user?.id, "PARTNERS");
 
   useEffect(() => {
-    let mounted = true;
+    let active = true;
 
     async function authorizeWorkspace() {
       try {
@@ -104,7 +112,7 @@ export default function PartnerLayout({
           getMyOrganization().catch(() => null),
         ]);
 
-        if (!mounted) return;
+        if (!active || !mountedRef.current) return;
 
         const isPartnerAccount = currentUser?.role === "PARTNER";
         const hasActiveOrgMembership = Boolean(orgData?.organization);
@@ -122,7 +130,7 @@ export default function PartnerLayout({
         setOrgContext(orgData);
         setLoading(false);
       } catch {
-        if (mounted) {
+        if (active && mountedRef.current) {
           router.replace("/auth/login");
         }
       }
@@ -130,7 +138,7 @@ export default function PartnerLayout({
 
     void authorizeWorkspace();
     return () => {
-      mounted = false;
+      active = false;
     };
   }, [router]);
 
@@ -138,6 +146,8 @@ export default function PartnerLayout({
     try {
       const currentUser = await getCurrentUser();
       const updatedOrg = await getMyOrganization().catch(() => null);
+
+      if (!mountedRef.current) return;
 
       const isPartnerAccount = currentUser?.role === "PARTNER";
       const hasActiveOrgMembership = Boolean(updatedOrg?.organization);
@@ -155,7 +165,9 @@ export default function PartnerLayout({
       }
       setOrgContext(updatedOrg);
     } catch {
-      router.replace("/auth/login");
+      if (mountedRef.current) {
+        router.replace("/auth/login");
+      }
     }
   }, [router]);
 
@@ -191,6 +203,7 @@ export default function PartnerLayout({
       try {
         await selectOrganizationContext(organizationId);
         const updatedOrg = await getMyOrganization().catch(() => null);
+        if (!mountedRef.current) return;
         setOrgContext(updatedOrg);
         window.dispatchEvent(new Event("remzik:org-changed"));
         if (
@@ -201,7 +214,9 @@ export default function PartnerLayout({
           router.replace("/partner/organization");
         }
       } finally {
-        setSwitchingOrg(false);
+        if (mountedRef.current) {
+          setSwitchingOrg(false);
+        }
       }
     },
     [orgContext?.organization?.id, pathname, router],

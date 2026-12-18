@@ -2,6 +2,22 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Loader2, ArrowLeft, ShieldAlert, Database } from "lucide-react";
+import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
+
+const DEFAULT_API_URL = (
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  "http://localhost:4000/api"
+).replace(/\/+$/, "");
+
+async function getApiUrl(): Promise<string> {
+  try {
+    const cfg = await resolveRuntimeConfig();
+    return (cfg.apiUrl || DEFAULT_API_URL).replace(/\/+$/, "");
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
 
 export default function TransactionDetail() {
   const { id } = useParams();
@@ -12,26 +28,35 @@ export default function TransactionDetail() {
 
   useEffect(() => {
     if (!id) return;
+    let active = true;
 
     setLoading(true);
-    fetch(
-      `${process.env.NEXT_PUBLIC_API_URL}/admin/explorer/transaction/${id}`,
-      {
-        credentials: "include",
-      },
-    )
+    setError(null);
+
+    getApiUrl()
+      .then((apiUrl) =>
+        fetch(`${apiUrl}/admin/explorer/transaction/${id}`, {
+          credentials: "include",
+        }),
+      )
       .then((res) => {
         if (!res.ok) throw new Error("Transaction record not found");
         return res.json();
       })
       .then((data) => {
+        if (!active) return;
         setDetail(data);
         setLoading(false);
       })
       .catch((err) => {
+        if (!active) return;
         setError(err.message);
         setLoading(false);
       });
+
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   if (loading) {
@@ -74,7 +99,6 @@ export default function TransactionDetail() {
         </header>
 
         <div className="grid md:grid-cols-2 gap-6">
-          {/* Intent (Audit Logs) */}
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
             <div className="flex items-center gap-2 mb-6">
               <ShieldAlert className="text-slate-400" size={20} />
@@ -87,7 +111,6 @@ export default function TransactionDetail() {
             </pre>
           </div>
 
-          {/* Truth (Blockchain) */}
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
             <div className="flex items-center gap-2 mb-6">
               <Database className="text-emerald-600" size={20} />
@@ -101,7 +124,6 @@ export default function TransactionDetail() {
           </div>
         </div>
 
-        {/* Metadata Footer */}
         <div className="mt-6 p-6 bg-white rounded-2xl shadow-sm border border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-4">
           <div>
             <p className="text-[10px] uppercase font-bold text-slate-400">

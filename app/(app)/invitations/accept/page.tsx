@@ -78,35 +78,49 @@ function InvitationAcceptContent() {
     message: string;
   } | null>(null);
 
-  const loadInvitation = useCallback(async () => {
-    setLoading(true);
-    setPreviewError(null);
+  const loadInvitation = useCallback(
+    async (isActive?: () => boolean) => {
+      const canUpdate = () => (isActive ? isActive() : true);
+      if (!canUpdate()) return;
 
-    if (!token) {
-      setPreviewError("Missing invitation token in URL.");
-      setLoading(false);
-      return;
-    }
+      setLoading(true);
+      setPreviewError(null);
 
-    try {
-      const [inviteData, sessionUser] = await Promise.all([
-        previewOrganizationInvitation(token),
-        fetchCurrentSessionUser(),
-      ]);
-      setPreview(inviteData);
-      setCurrentUser(sessionUser);
-    } catch (err: any) {
-      setPreviewError(
-        err?.response?.data?.message ||
-          "Invitation link is invalid or could not be loaded.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
+      if (!token) {
+        if (canUpdate()) {
+          setPreviewError("Missing invitation token in URL.");
+          setLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const [inviteData, sessionUser] = await Promise.all([
+          previewOrganizationInvitation(token),
+          fetchCurrentSessionUser(),
+        ]);
+        if (!canUpdate()) return;
+        setPreview(inviteData);
+        setCurrentUser(sessionUser);
+      } catch (err: any) {
+        if (!canUpdate()) return;
+        setPreviewError(
+          err?.response?.data?.message ||
+            "Invitation link is invalid or could not be loaded.",
+        );
+      } finally {
+        if (canUpdate()) setLoading(false);
+      }
+    },
+    [token],
+  );
 
   useEffect(() => {
-    loadInvitation();
+    let active = true;
+    loadInvitation(() => active);
+    return () => {
+      active = false;
+    };
   }, [loadInvitation]);
 
   const returnPath = `/invitations/accept?token=${encodeURIComponent(token)}`;
