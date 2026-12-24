@@ -41,7 +41,7 @@ export default function NewsletterPage() {
       });
       setSubmitted(true);
       setSuccess(
-        `Subscribed ${normalizedEmail} to Remzik Intelligence dispatches.`,
+        `Subscribed ${normalizedEmail} to Remzic Intelligence dispatches.`,
       );
     } catch (err: any) {
       setError(err?.message || "Subscription failed. Please try again.");
@@ -54,7 +54,7 @@ export default function NewsletterPage() {
     <>
       <section className={styles.heroBlock}>
         <p className={styles.eyebrow}>Direct Dispatch · Every Two Weeks</p>
-        <h1 className={styles.heading}>Remzik Intelligence Newsletter</h1>
+        <h1 className={styles.heading}>Remzic Intelligence Newsletter</h1>
         <p className={styles.lead}>
           One concise email every two weeks covering new research releases,
           regulatory developments, workflow analyses, and interview summaries.
@@ -134,7 +134,7 @@ export default function NewsletterPage() {
                 />
                 <span>
                   I consent to receive biweekly educational research emails from
-                  Remzik Intelligence. Every dispatch includes an immediate
+                  Remzic Intelligence. Every dispatch includes an immediate
                   unsubscribe link.
                 </span>
               </label>

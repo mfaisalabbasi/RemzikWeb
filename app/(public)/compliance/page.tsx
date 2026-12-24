@@ -83,7 +83,7 @@ export default function RegulatoryCompliancePage() {
                 href="mailto:contact@remzic.com"
                 className="font-semibold text-emerald-800 underline"
               >
-                contact@remzic.com
+                remzic.info@gmail.com
               </a>
               .
             </span>

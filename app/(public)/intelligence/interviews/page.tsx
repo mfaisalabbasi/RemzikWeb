@@ -63,7 +63,7 @@ export default function InterviewsPage() {
     <>
       <section className={styles.heroBlock}>
         <p className={styles.eyebrow}>
-          Remzik Conversations · Interview Series
+          Remzic Conversations · Interview Series
         </p>
         <h1 className={styles.heading}>Industry Practitioner Interviews</h1>
         <p className={styles.lead}>
@@ -151,9 +151,9 @@ export default function InterviewsPage() {
 
       <div className={styles.noticeBox}>
         Published with each participant&apos;s explicit permission.
-        Participation in Remzik Conversations is strictly educational and does
+        Participation in Remzic Conversations is strictly educational and does
         not constitute an endorsement, partnership, or advisory relationship
-        with Remzik Protocol.
+        with Remzic Protocol.
       </div>
     </>
   );

@@ -61,14 +61,14 @@ export default function AboutIntelligencePage() {
   return (
     <>
       <section className={styles.heroBlock}>
-        <p className={styles.eyebrow}>About Remzik Intelligence</p>
+        <p className={styles.eyebrow}>About Remzic Intelligence</p>
         <h1 className={styles.heading}>
-          Research Function Within Remzik Protocol
+          Research Function Within Remzic Protocol
         </h1>
         <p className={styles.lead}>
-          Remzik Intelligence is not a separate startup, investment fund,
+          Remzic Intelligence is not a separate startup, investment fund,
           licensed research firm, or Shariah certification body. It is the
-          research, education, and industry-relations initiative of Remzik
+          research, education, and industry-relations initiative of Remzic
           Protocol, starting in Saudi Arabia with a global scope.
         </p>
       </section>
@@ -80,7 +80,7 @@ export default function AboutIntelligencePage() {
             <span className={styles.statusBadge}>10–20 Professionals</span>
           </div>
           <h2 className={styles.cardTitle}>
-            Remzik Founding Circle — The Future of Institutional RWA
+            Remzic Founding Circle — The Future of Institutional RWA
             Infrastructure
           </h2>
           <p className={styles.cardText}>

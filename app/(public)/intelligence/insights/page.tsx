@@ -19,7 +19,7 @@ const PILLAR_FILTERS: {
   { label: "RWA Tokenization", value: "TOKENIZATION" },
   { label: "Islamic Finance", value: "ISLAMIC_FINANCE" },
   { label: "Financial Infrastructure", value: "INFRASTRUCTURE" },
-  { label: "Building Remzik", value: "ENGINEERING" },
+  { label: "Building Remzic", value: "ENGINEERING" },
 ];
 
 export default function InsightsPage() {

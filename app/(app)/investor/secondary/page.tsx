@@ -85,6 +85,8 @@ export type ExtendedOrder = Order & {
 };
 
 type TranchePosition = MarketPosition & {
+  reservedUnits?: number;
+  availableUnits?: number;
   productId?: string | null;
   productName?: string | null;
   tokenAddress?: string | null;
@@ -132,6 +134,10 @@ function expandTranchePositions(posData: any[]): TranchePosition[] {
           const trancheUnits = Number(
             tr.units ?? tr.quantity ?? tr.shares ?? tr.heldUnits ?? 0,
           );
+          const trancheReserved = Math.max(
+            0,
+            Number(tr.reservedUnits ?? pos.reservedUnits ?? 0),
+          );
           const tranchePrice = Number(
             tr.unitPrice ??
               tr.sharePrice ??
@@ -150,6 +156,8 @@ function expandTranchePositions(posData: any[]): TranchePosition[] {
             productName: trancheName,
             assetTitle: baseTitle,
             quantity: trancheUnits,
+            reservedUnits: trancheReserved,
+            availableUnits: Math.max(0, trancheUnits - trancheReserved),
             avgPrice: Number(tr.avgPrice ?? pos.avgPrice ?? tranchePrice ?? 0),
             currentPrice: tranchePrice,
             tokenAddress:
@@ -169,9 +177,15 @@ function expandTranchePositions(posData: any[]): TranchePosition[] {
     }
 
     const rawTranche = pos.productName || pos.product?.productName || null;
+    const quantity = Number(pos.quantity ?? pos.units ?? 0);
+    const reservedUnits = Math.max(0, Number(pos.reservedUnits ?? 0));
+
     return [
       {
         ...pos,
+        quantity,
+        reservedUnits,
+        availableUnits: Math.max(0, quantity - reservedUnits),
         assetTitle: baseTitle,
         productName: normalizeTrancheName(baseTitle, rawTranche),
       },
@@ -407,7 +421,6 @@ export default function SecondaryMarketPage() {
             setOrders((prev) => prev.filter((o) => o.id !== currentListingId));
           }
 
-          // Close signer modal immediately so user lands right back on the market
           clearSignerOverlay();
 
           if (isCancel && currentListingId) {
@@ -475,6 +488,38 @@ export default function SecondaryMarketPage() {
     rollbackTradeIntent,
     showAlert,
   ]);
+
+  const reservedFromOrders = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!currentUserId) return map;
+
+    for (const order of orders) {
+      if (order.sellerId !== currentUserId) continue;
+      const scopeKey = `${order.assetId}::${order.productId ?? "NULL"}`;
+      map.set(
+        scopeKey,
+        (map.get(scopeKey) ?? 0) + Math.max(0, Number(order.quantity || 0)),
+      );
+    }
+    return map;
+  }, [orders, currentUserId]);
+
+  const enrichedPositions = useMemo(() => {
+    return positions.map((pos) => {
+      const scopeKey = `${pos.assetId}::${pos.productId ?? "NULL"}`;
+      const backendReserved = Math.max(0, Number(pos.reservedUnits ?? 0));
+      const orderReserved = reservedFromOrders.get(scopeKey) ?? 0;
+      const effectiveReserved = Math.max(backendReserved, orderReserved);
+      const quantity = Math.max(0, Number(pos.quantity ?? 0));
+
+      return {
+        ...pos,
+        quantity,
+        reservedUnits: effectiveReserved,
+        availableUnits: Math.max(0, quantity - effectiveReserved),
+      };
+    });
+  }, [positions, reservedFromOrders]);
 
   const visibleActiveTrades = useMemo(
     () =>
@@ -795,8 +840,8 @@ export default function SecondaryMarketPage() {
               <h2>My Holdings</h2>
             </div>
             <div className={styles.cardsContainer}>
-              {positions.length > 0 ? (
-                positions.map((p) => (
+              {enrichedPositions.length > 0 ? (
+                enrichedPositions.map((p) => (
                   <MarketPositionCard
                     key={p.id}
                     position={p}

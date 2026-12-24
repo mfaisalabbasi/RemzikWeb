@@ -1,5 +1,6 @@
 import Navbar from "./components/Navbar";
 import Footer from "./components/Footer";
+import { PublicAnalytics } from "./PublicAnalytics";
 
 export default function PublicLayout({
   children,
@@ -8,6 +9,7 @@ export default function PublicLayout({
 }) {
   return (
     <>
+      <PublicAnalytics />
       <Navbar />
       <main>{children}</main>
       <Footer />

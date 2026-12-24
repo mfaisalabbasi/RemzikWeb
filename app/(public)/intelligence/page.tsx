@@ -53,7 +53,7 @@ const PILLARS: {
     code: "Pillar 05",
     scope: "Engineering",
     pillar: "ENGINEERING",
-    title: "Building Remzik",
+    title: "Building Remzic",
     summary:
       "Architecture notes, Web2 and Web3 workflow integration lessons, and sandbox demonstrations using clearly labeled fictional data.",
   },
@@ -73,7 +73,7 @@ const CHANNELS = [
   {
     meta: "Interview Series",
     status: "Initial Cohort: 5",
-    title: "Remzik Conversations",
+    title: "Remzic Conversations",
     summary:
       "Structured practitioner interviews covering manual administration bottlenecks, technology adoption barriers, and operational requirements.",
     href: "/intelligence/interviews",
@@ -135,16 +135,16 @@ export default function IntelligenceHomePage() {
     <>
       <section className={styles.heroBlock}>
         <p className={styles.eyebrow}>
-          Remzik Intelligence · Starting Market: Saudi Arabia
+          Remzic Intelligence · Starting Market: Saudi Arabia
         </p>
         <h1 className={styles.heading}>
           Institutional Research on Real-World Asset Infrastructure
         </h1>
         <p className={styles.lead}>
-          Remzik Intelligence investigates how institutional real estate
+          Remzic Intelligence investigates how institutional real estate
           investment, back-office administration, tokenization, and Islamic
           finance structures work in practice—built to educate the market and
-          inform Remzik Protocol.
+          inform Remzic Protocol.
         </p>
         <div className={styles.actionRow}>
           <Link href="/intelligence/research" className={styles.primaryBtn}>
@@ -208,7 +208,7 @@ export default function IntelligenceHomePage() {
         <h2 className={styles.sectionTitle}>Latest Published Research</h2>
         <p className={styles.sectionNote}>
           {selectedPillar === "ALL" ? (
-            "Live entries published from Remzik Editorial Desk"
+            "Live entries published from Remzic Editorial Desk"
           ) : (
             <button
               type="button"

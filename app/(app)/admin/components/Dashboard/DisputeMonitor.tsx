@@ -70,12 +70,11 @@ export function DisputeMonitor() {
   useEffect(() => {
     fetchDisputes();
   }, [fetchDisputes]);
-
   const handleResolve = async (id: string, status: DisputeStatus) => {
-    const verdict =
-      status === DisputeStatus.RESOLVED_FAVOR_BUYER
-        ? "REFUND BUYER"
-        : "RELEASE TO SELLER";
+    const isRefundBuyer = status === DisputeStatus.RESOLVED_FAVOR_BUYER;
+    const verdict = isRefundBuyer ? "REFUND BUYER" : "RELEASE TO SELLER";
+    const action: "APPROVE" | "REJECT" = isRefundBuyer ? "APPROVE" : "REJECT";
+
     const adminNote = window.prompt(`Official verdict for ${verdict}:`);
     if (!adminNote || !adminNote.trim()) return;
 
@@ -86,7 +85,12 @@ export function DisputeMonitor() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ status, adminNote: adminNote.trim() }),
+        body: JSON.stringify({
+          disputeId: id,
+          action,
+          status,
+          adminNote: adminNote.trim(),
+        }),
       });
 
       if (!res.ok) {

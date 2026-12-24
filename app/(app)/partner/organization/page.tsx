@@ -701,7 +701,7 @@ export default function PartnerOrganizationPage() {
       >
         <div>
           <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 4 }}>
-            Remzik Protocol / Institutional Partner Workspace
+            Remzic Protocol / Institutional Partner Workspace
           </div>
           <h2 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>
             Organization &amp;{" "}

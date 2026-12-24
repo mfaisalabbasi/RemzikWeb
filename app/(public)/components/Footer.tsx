@@ -6,7 +6,14 @@ import styles from "@/app/(public)/styles/Footer.module.css";
 import Logo from "@/public/finalrem.png";
 import { Mail } from "lucide-react";
 
+const CONSENT_STORAGE_KEY = "remzik_analytics_consent";
+
 export default function Footer() {
+  const openCookiePreferences = () => {
+    window.localStorage.removeItem(CONSENT_STORAGE_KEY);
+    window.dispatchEvent(new Event("remzik:consent-updated"));
+  };
+
   return (
     <footer className={styles.footer}>
       <div className={styles.inner}>
@@ -40,7 +47,7 @@ export default function Footer() {
             <h4>Remzic</h4>
             <Link href="/#about">About Remzic</Link>
             <a href="mailto:contact@remzic.com" className={styles.emailLink}>
-              <Mail size={14} /> contact@remzic.com
+              <Mail size={14} /> remzic.info@gmail.com
             </a>
           </div>
 
@@ -49,6 +56,13 @@ export default function Footer() {
             <Link href="/terms">Terms of Service</Link>
             <Link href="/privacy">Privacy Policy</Link>
             <Link href="/compliance">Compliance &amp; Shariah</Link>
+            <button
+              type="button"
+              onClick={openCookiePreferences}
+              className={styles.emailLink}
+            >
+              Cookie Preferences
+            </button>
           </div>
         </div>
       </div>

@@ -50,6 +50,7 @@ async function getListingRuntimeConfig(): Promise<{
 
 type TrancheAwarePosition = MarketPosition & {
   reservedUnits?: number;
+  availableUnits?: number;
   productId?: string | null;
   productName?: string | null;
   tokenAddress?: string | null;
@@ -79,8 +80,12 @@ export default function SellPositionModal({
   onSell,
   onSuccess,
 }: Props) {
-  const reserved = position.reservedUnits || 0;
-  const available = position.quantity - reserved;
+  const quantityOwned = Math.max(0, Number(position.quantity ?? 0));
+  const reserved = Math.max(0, Number(position.reservedUnits ?? 0));
+  const available =
+    typeof position.availableUnits === "number"
+      ? Math.max(0, Number(position.availableUnits))
+      : Math.max(0, quantityOwned - reserved);
 
   const resolvedProductId =
     position.productId || position.product?.id || undefined;
@@ -92,7 +97,9 @@ export default function SellPositionModal({
     return candidate ? candidate.trim() : "";
   }, [position.product?.tokenAddress, position.tokenAddress, tokenAddress]);
 
-  const [quantity, setQuantity] = useState<number>(1);
+  const [quantity, setQuantity] = useState<number>(() =>
+    available > 0 ? 1 : 0,
+  );
   const [price, setPrice] = useState<number>(
     position?.currentPrice ?? position?.product?.unitPrice ?? 0,
   );
@@ -123,6 +130,11 @@ export default function SellPositionModal({
   };
 
   const { userWalletAddress } = useAppWallet();
+
+  useEffect(() => {
+    setQuantity(available > 0 ? 1 : 0);
+    setErrorMsg(null);
+  }, [available, position.id]);
 
   useEffect(() => {
     let active = true;
@@ -221,6 +233,12 @@ export default function SellPositionModal({
   }, [position.assetId, resolvedProductId]);
 
   const handleCreateListing = async () => {
+    if (available <= 0) {
+      setErrorMsg(
+        `No units available to list. You own ${quantityOwned}, and ${reserved} are already listed or pending.`,
+      );
+      return;
+    }
     if (quantity <= 0 || quantity > available) {
       setErrorMsg(
         `Invalid quantity. You have ${available} units available. (${reserved} already listed)`,
@@ -331,6 +349,9 @@ export default function SellPositionModal({
     }
   };
 
+  const isSubmitDisabled =
+    isProcessing || available <= 0 || quantity <= 0 || quantity > available;
+
   return (
     <>
       {!signUrl && (
@@ -346,8 +367,9 @@ export default function SellPositionModal({
               <input
                 type="number"
                 value={quantity}
-                min={1}
+                min={available > 0 ? 1 : 0}
                 max={available}
+                disabled={available <= 0}
                 onChange={(e) => setQuantity(Number(e.target.value))}
               />
               {reserved > 0 && (
@@ -367,6 +389,20 @@ export default function SellPositionModal({
                 onChange={(e) => setPrice(Number(e.target.value))}
               />
             </div>
+
+            {available <= 0 && (
+              <p
+                style={{
+                  color: "#d97706",
+                  fontSize: "12px",
+                  marginTop: "8px",
+                  fontWeight: 600,
+                }}
+              >
+                All {quantityOwned} units in this tranche are currently listed
+                or pending.
+              </p>
+            )}
 
             {errorMsg && (
               <p
@@ -392,7 +428,7 @@ export default function SellPositionModal({
               <button
                 className={styles.ctaPrimary}
                 onClick={handleCreateListing}
-                disabled={isProcessing}
+                disabled={isSubmitDisabled}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -401,7 +437,11 @@ export default function SellPositionModal({
                 }}
               >
                 {isProcessing && <Loader2 size={14} className="animate-spin" />}
-                {isProcessing ? "Preparing..." : "List On-Chain"}
+                {isProcessing
+                  ? "Preparing..."
+                  : available <= 0
+                    ? "Unavailable"
+                    : "List On-Chain"}
               </button>
             </div>
           </div>

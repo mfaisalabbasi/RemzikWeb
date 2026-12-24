@@ -11,7 +11,7 @@ const SIDEBAR_ITEMS = [
   { label: "Industry Interviews", href: "/intelligence/interviews" },
   { label: "Videos", href: "/intelligence/videos" },
   { label: "Newsletter", href: "/intelligence/newsletter" },
-  { label: "About Remzik Intelligence", href: "/intelligence/about" },
+  { label: "About Remzic Intelligence", href: "/intelligence/about" },
 ];
 
 export default function IntelligenceLayout({
@@ -24,10 +24,10 @@ export default function IntelligenceLayout({
   return (
     <div className={styles.wrapper}>
       <div className={styles.workspace}>
-        <aside className={styles.sidebar} aria-label="Remzik Intelligence menu">
+        <aside className={styles.sidebar} aria-label="Remzic Intelligence menu">
           <div className={styles.sidebarHeader}>
             <p className={styles.sidebarEyebrow}>Research Desk</p>
-            <p className={styles.sidebarTitle}>Remzik Intelligence</p>
+            <p className={styles.sidebarTitle}>Remzic Intelligence</p>
           </div>
 
           <nav className={styles.sidebarNav}>
@@ -54,8 +54,8 @@ export default function IntelligenceLayout({
 
           <div className={styles.sidebarFootnote}>
             <b style={{ color: "#A52A2A", fontSize: "14px" }}>Note:- </b>
-            Remzik Intelligence is the educational research and industry
-            insights initiative of Remzik Protocol. Nothing published here
+            Remzic Intelligence is the educational research and industry
+            insights initiative of Remzic Protocol. Nothing published here
             constitutes investment advice, a financial promotion or
             solicitation, regulatory authorization, or a Shariah ruling.
           </div>

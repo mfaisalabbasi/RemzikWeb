@@ -26,7 +26,7 @@ const VIDEO_TRACKS = [
     status: "LinkedIn & Shorts",
     title: "Practitioner Highlights",
     summary:
-      "Single-point clips extracted from weekly walkthroughs and Remzik Conversations interviews.",
+      "Single-point clips extracted from weekly walkthroughs and Remzic Conversations interviews.",
   },
 ];
 

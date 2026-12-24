@@ -21,7 +21,7 @@ function formatPillarLabel(pillar: IntelligencePost["pillar"]): string {
     case "INFRASTRUCTURE":
       return "Pillar 04 · Financial Infrastructure";
     case "ENGINEERING":
-      return "Pillar 05 · Building Remzik";
+      return "Pillar 05 · Building Remzic";
     default:
       return pillar;
   }
@@ -106,10 +106,10 @@ export default function IntelligenceSlugPage() {
   if (loading) {
     return (
       <section className={styles.heroBlock}>
-        <p className={styles.eyebrow}>Remzik Intelligence · Publication</p>
+        <p className={styles.eyebrow}>Remzic Intelligence · Publication</p>
         <h1 className={styles.heading}>Loading Publication…</h1>
         <p className={styles.lead}>
-          Fetching research record and editorial notes from Remzik Intelligence.
+          Fetching research record and editorial notes from Remzic Intelligence.
         </p>
       </section>
     );
@@ -118,7 +118,7 @@ export default function IntelligenceSlugPage() {
   if (error || !post) {
     return (
       <section className={styles.heroBlock}>
-        <p className={styles.eyebrow}>Remzik Intelligence · Publication</p>
+        <p className={styles.eyebrow}>Remzic Intelligence · Publication</p>
         <h1 className={styles.heading}>Publication Unavailable</h1>
 
         {error && (
