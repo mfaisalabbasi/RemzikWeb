@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { AlertTriangle, X, ExternalLink } from "lucide-react";
 import styles from "./RecoveryModule.module.css";
 import RecoveryVerificationWizard from "./RecoveryVerificationWizard";
 import { resolveRuntimeConfig } from "../../../../integrations/lib/runtime-config";
@@ -36,6 +37,98 @@ export interface RecoveryRequest {
   reason?: string;
 }
 
+export interface ActiveSecondaryListing {
+  listingId: string;
+  tokenAddress?: string | null;
+  symbol?: string | null;
+  amountRaw?: string | null;
+  onChainAmountRaw?: string | null;
+  pricePerUnitRaw?: string | null;
+  active?: boolean;
+  status?: string | null;
+}
+
+const INACTIVE_STATUSES = new Set([
+  "CANCELLED",
+  "CANCELED",
+  "FILLED",
+  "SOLD",
+  "COMPLETED",
+  "EXPIRED",
+  "INACTIVE",
+  "CLOSED",
+]);
+
+const ACTIVE_STATUSES = new Set([
+  "ACTIVE",
+  "OPEN",
+  "LISTED",
+  "CONFIRMED",
+  "AVAILABLE",
+]);
+
+function extractListingsArray(raw: any): any[] {
+  if (Array.isArray(raw)) return raw;
+  if (Array.isArray(raw?.items)) return raw.items;
+  if (Array.isArray(raw?.listings)) return raw.listings;
+  if (Array.isArray(raw?.data)) return raw.data;
+  if (Array.isArray(raw?.data?.items)) return raw.data.items;
+  if (Array.isArray(raw?.data?.listings)) return raw.data.listings;
+  if (Array.isArray(raw?.details?.listings)) return raw.details.listings;
+  return [];
+}
+
+function extractActiveListings(
+  raw: any,
+  wallet?: string,
+): ActiveSecondaryListing[] {
+  const list = extractListingsArray(raw);
+  const targetWallet = (wallet || "").trim().toLowerCase();
+
+  return list
+    .filter((item) => {
+      const status = String(item?.status || "")
+        .trim()
+        .toUpperCase();
+      if (INACTIVE_STATUSES.has(status)) return false;
+
+      const isActive =
+        item?.active === true ||
+        item?.isActive === true ||
+        ACTIVE_STATUSES.has(status);
+      if (!isActive) return false;
+
+      if (!targetWallet) return true;
+      const seller = String(
+        item?.seller ||
+          item?.sellerAddress ||
+          item?.sellerWallet ||
+          item?.ownerAddress ||
+          item?.walletAddress ||
+          "",
+      )
+        .trim()
+        .toLowerCase();
+      return !seller || seller === targetWallet;
+    })
+    .map((item) => ({
+      listingId: String(item?.listingId ?? item?.id ?? ""),
+      tokenAddress: item?.tokenAddress ?? item?.assetAddress ?? null,
+      symbol: item?.symbol ?? item?.assetSymbol ?? null,
+      amountRaw: item?.amountRaw ?? item?.remainingUnits ?? item?.units ?? null,
+      onChainAmountRaw: item?.onChainAmountRaw ?? null,
+      pricePerUnitRaw: item?.pricePerUnitRaw ?? item?.pricePerUnit ?? null,
+      active: true,
+      status: item?.status ?? "ACTIVE",
+    }));
+}
+
+function extractErrorCode(data: any): string {
+  return String(
+    data?.code || data?.error?.code || data?.details?.code || "",
+  ).toUpperCase();
+}
+
 export default function RecoveryCenter() {
   const [request, setRequest] = useState<RecoveryRequest | null>(null);
   const [loading, setLoading] = useState(true);
@@ -44,6 +137,13 @@ export default function RecoveryCenter() {
   const [isInitializing, setIsInitializing] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [successScreen, setSuccessScreen] = useState(false);
+
+  // Secondary marketplace blocker popup state
+  const [showListingsBlocker, setShowListingsBlocker] = useState(false);
+  const [blockingListings, setBlockingListings] = useState<
+    ActiveSecondaryListing[]
+  >([]);
+  const [blockerWallet, setBlockerWallet] = useState<string>("");
 
   const fetchStatus = useCallback(async (isActive?: () => boolean) => {
     const canUpdate = () => (isActive ? isActive() : true);
@@ -78,10 +178,66 @@ export default function RecoveryCenter() {
     };
   }, [fetchStatus]);
 
+  const checkActiveSecondaryListings = async (
+    apiUrl: string,
+    wallet?: string,
+  ): Promise<ActiveSecondaryListing[]> => {
+    const endpoints = [
+      `${apiUrl}/secondary-market/listings/my-listings`,
+      wallet
+        ? `${apiUrl}/marketplace/listings?seller=${encodeURIComponent(wallet)}&active=true`
+        : `${apiUrl}/marketplace/listings?mine=true&active=true`,
+    ];
+
+    for (const url of endpoints) {
+      try {
+        const res = await fetch(url, { credentials: "include" });
+        if (!res.ok) continue;
+        const json = await res.json();
+        const active = extractActiveListings(json, wallet);
+        if (active.length > 0) return active;
+      } catch {
+        // try next endpoint
+      }
+    }
+
+    return [];
+  };
+
+  const handleOpenConfirmModal = async () => {
+    const wallet = request?.oldWallet || "";
+    setBlockerWallet(wallet);
+
+    try {
+      const apiUrl = await getApiUrl();
+      const activeListings = await checkActiveSecondaryListings(apiUrl, wallet);
+      if (activeListings.length > 0) {
+        setBlockingListings(activeListings);
+        setShowListingsBlocker(true);
+        return;
+      }
+    } catch {
+      // ignore pre-flight check failure; backend will also enforce
+    }
+
+    setShowConfirmModal(true);
+  };
+
   const handleStartRecovery = async () => {
     try {
       setIsInitializing(true);
       const apiUrl = await getApiUrl();
+
+      const wallet = request?.oldWallet || "";
+      const activeListings = await checkActiveSecondaryListings(apiUrl, wallet);
+      if (activeListings.length > 0) {
+        setBlockerWallet(wallet);
+        setBlockingListings(activeListings);
+        setShowConfirmModal(false);
+        setShowListingsBlocker(true);
+        return;
+      }
+
       const res = await fetch(`${apiUrl}/recovery/request`, {
         method: "POST",
         credentials: "include",
@@ -93,8 +249,25 @@ export default function RecoveryCenter() {
 
       const data = await res.json();
       if (!res.ok) {
+        const backendListings = extractActiveListings(
+          data?.details ?? data,
+          wallet,
+        );
+        const errorCode = extractErrorCode(data);
+        if (
+          errorCode === "ACTIVE_SECONDARY_LISTINGS_EXIST" ||
+          backendListings.length > 0
+        ) {
+          setBlockerWallet(wallet);
+          setBlockingListings(backendListings);
+          setShowConfirmModal(false);
+          setShowListingsBlocker(true);
+          return;
+        }
         throw new Error(
-          data.message || "Failed to initialize recovery request",
+          data?.message ||
+            data?.error?.message ||
+            "Failed to initialize recovery request",
         );
       }
 
@@ -201,7 +374,7 @@ export default function RecoveryCenter() {
           </p>
           <button
             className={styles.primaryButton}
-            onClick={() => setShowConfirmModal(true)}
+            onClick={handleOpenConfirmModal}
           >
             Start Recovery Workflow
           </button>
@@ -303,7 +476,7 @@ export default function RecoveryCenter() {
               </p>
               <button
                 className={styles.primaryButton}
-                onClick={() => setShowConfirmModal(true)}
+                onClick={handleOpenConfirmModal}
               >
                 Start New Recovery Request
               </button>
@@ -339,6 +512,97 @@ export default function RecoveryCenter() {
                 disabled={isInitializing}
               >
                 {isInitializing ? "Initializing..." : "Confirm & Proceed"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showListingsBlocker && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-[2px]"
+        >
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-rose-100 bg-rose-50/80 px-5 py-4">
+              <div className="flex items-start gap-3">
+                <div className="mt-0.5 rounded-xl bg-rose-100 p-2 text-rose-700">
+                  <AlertTriangle size={18} />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Remove All Secondary Listings First
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Please remove all listed items in the secondary marketplace
+                    before requesting wallet recovery. Otherwise, buyers
+                    attempting to fill those listings will fail with{" "}
+                    <span className="font-mono font-semibold text-rose-700">
+                      seller not verified
+                    </span>
+                    .
+                  </p>
+                  {blockerWallet ? (
+                    <p className="mt-1 font-mono text-[11px] text-slate-500">
+                      Wallet: {blockerWallet}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowListingsBlocker(false)}
+                aria-label="Close"
+                className="rounded-lg p-1 text-slate-400 hover:bg-white hover:text-slate-700"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {blockingListings.length > 0 && (
+              <div className="max-h-56 overflow-y-auto px-5 py-3">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2">Listing</th>
+                      <th className="py-2">Asset</th>
+                      <th className="py-2 text-right">Units</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {blockingListings.map((item) => (
+                      <tr key={item.listingId}>
+                        <td className="py-2 font-mono font-semibold">
+                          {item.listingId}
+                        </td>
+                        <td className="py-2 font-mono text-slate-600">
+                          {item.symbol || item.tokenAddress || "—"}
+                        </td>
+                        <td className="py-2 text-right font-mono tabular-nums">
+                          {item.onChainAmountRaw ?? item.amountRaw ?? "0"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
+              <a
+                href="/investor/secondary"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+              >
+                Go to Marketplace
+                <ExternalLink size={13} />
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowListingsBlocker(false)}
+                className="rounded-xl bg-emerald-950 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-900"
+              >
+                Got It
               </button>
             </div>
           </div>

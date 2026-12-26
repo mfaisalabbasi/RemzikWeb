@@ -1,4 +1,5 @@
 "use client";
+
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Loader2, ArrowLeft, ShieldAlert, Database } from "lucide-react";
@@ -35,12 +36,17 @@ export default function TransactionDetail() {
 
     getApiUrl()
       .then((apiUrl) =>
-        fetch(`${apiUrl}/admin/explorer/transaction/${id}`, {
-          credentials: "include",
-        }),
+        fetch(
+          `${apiUrl}/admin/explorer/transaction/${encodeURIComponent(String(id))}`,
+          {
+            credentials: "include",
+          },
+        ),
       )
-      .then((res) => {
-        if (!res.ok) throw new Error("Transaction record not found");
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error("Transaction record not found");
+        }
         return res.json();
       })
       .then((data) => {
@@ -48,9 +54,9 @@ export default function TransactionDetail() {
         setDetail(data);
         setLoading(false);
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (!active) return;
-        setError(err.message);
+        setError(err instanceof Error ? err.message : String(err));
         setLoading(false);
       });
 
@@ -72,6 +78,7 @@ export default function TransactionDetail() {
       <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 text-slate-600">
         <p className="mb-4">{error}</p>
         <button
+          type="button"
           onClick={() => router.back()}
           className="text-emerald-600 font-medium underline"
         >
@@ -81,10 +88,26 @@ export default function TransactionDetail() {
     );
   }
 
+  const rawDate = detail?.event?.createdAt || detail?.audit?.createdAt;
+  const formattedTimestamp = rawDate ? new Date(rawDate).toLocaleString() : "—";
+  const derivedStatus = String(
+    detail?.status || detail?.chainStatus || detail?.receiptStatus || "UNKNOWN",
+  ).toUpperCase();
+
+  const statusTone =
+    derivedStatus === "CONFIRMED" || derivedStatus === "VERIFIED"
+      ? "text-emerald-600"
+      : derivedStatus === "PENDING"
+        ? "text-amber-600"
+        : derivedStatus === "FAILED"
+          ? "text-rose-600"
+          : "text-slate-600";
+
   return (
     <div className="p-4 md:p-8 bg-slate-50 min-h-screen text-slate-800">
       <div className="max-w-5xl mx-auto">
         <button
+          type="button"
           onClick={() => router.back()}
           className="mb-6 flex items-center text-sm font-medium text-slate-500 hover:text-emerald-600 transition-colors"
         >
@@ -95,7 +118,9 @@ export default function TransactionDetail() {
           <h1 className="text-2xl md:text-3xl font-bold text-slate-900 tracking-tight">
             Forensic Analysis
           </h1>
-          <p className="text-slate-500 font-mono mt-2 break-all">{id}</p>
+          <p className="text-slate-500 font-mono mt-2 break-all">
+            {String(id)}
+          </p>
         </header>
 
         <div className="grid md:grid-cols-2 gap-6">
@@ -129,17 +154,31 @@ export default function TransactionDetail() {
             <p className="text-[10px] uppercase font-bold text-slate-400">
               Timestamp
             </p>
-            <p className="text-sm font-medium">
-              {new Date(
-                detail?.event?.createdAt || detail?.audit?.createdAt,
-              ).toLocaleString()}
+            <p className="text-sm font-medium">{formattedTimestamp}</p>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase font-bold text-slate-400">
+              Chain Status
+            </p>
+            <p className={`text-sm font-medium ${statusTone}`}>
+              {derivedStatus}
             </p>
           </div>
           <div>
             <p className="text-[10px] uppercase font-bold text-slate-400">
-              Network Status
+              Block
             </p>
-            <p className="text-sm font-medium text-emerald-600">Verified</p>
+            <p className="text-sm font-mono font-medium">
+              {detail?.block ?? detail?.event?.blockNumber ?? "—"}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase font-bold text-slate-400">
+              Chain ID
+            </p>
+            <p className="text-sm font-mono font-medium">
+              {detail?.chainId ?? detail?.event?.chainId ?? "—"}
+            </p>
           </div>
         </div>
       </div>
