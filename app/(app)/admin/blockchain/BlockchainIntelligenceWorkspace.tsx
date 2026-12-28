@@ -24,7 +24,6 @@ import { TrancheHierarchyView } from "./TrancheHierarchyView";
 import type { BlockchainTranchesResponse } from "../types/blockchain-intelligence";
 
 const TABS = [
-  { id: "explorer", label: "Explorer Feed", icon: Activity },
   { id: "overview", label: "Overview", icon: Blocks },
   { id: "tranches", label: "Tranches", icon: Layers },
   { id: "tokens", label: "Tokens", icon: Coins },
@@ -33,6 +32,7 @@ const TABS = [
   { id: "marketplace", label: "Marketplace", icon: Store },
   { id: "health", label: "Health", icon: Radio },
   { id: "reconciliation", label: "Reconciliation", icon: Scale },
+  { id: "explorer", label: "Explorer Feed", icon: Activity },
 ] as const;
 
 interface Props {
@@ -41,22 +41,33 @@ interface Props {
   getApiUrl: () => Promise<string>;
 }
 
-function formatUnitsSafe(raw?: string | null, decimals = 18): string {
-  if (!raw) return "0";
+function formatUnitsSafe(
+  raw?: string | number | bigint | null,
+  decimals = 18,
+): string {
+  if (raw === null || raw === undefined || raw === "") return "0";
+  const str = String(raw).trim();
   try {
-    const val = BigInt(raw);
-    const divisor = 10n ** BigInt(Math.max(0, decimals));
+    const signed = BigInt(str);
+    const negative = signed < 0n;
+    const val = negative ? -signed : signed;
+    const safeDecimals = Math.max(0, Number(decimals) || 18);
+    const divisor = 10n ** BigInt(safeDecimals);
     const whole = val / divisor;
     const rem = val % divisor;
-    if (rem === 0n) return whole.toLocaleString();
+    const prefix = negative ? "-" : "";
+
+    if (rem === 0n) return `${prefix}${whole.toLocaleString()}`;
     const frac = rem
       .toString()
-      .padStart(decimals, "0")
+      .padStart(safeDecimals, "0")
       .slice(0, 4)
       .replace(/0+$/, "");
-    return frac ? `${whole.toLocaleString()}.${frac}` : whole.toLocaleString();
+    return frac
+      ? `${prefix}${whole.toLocaleString()}.${frac}`
+      : `${prefix}${whole.toLocaleString()}`;
   } catch {
-    return raw;
+    return str;
   }
 }
 
@@ -126,11 +137,13 @@ function KpiCard({
   value,
   sublabel,
   accent = "default",
+  title,
 }: {
   label: string;
   value: string | number;
   sublabel?: string;
   accent?: "default" | "emerald" | "amber" | "rose";
+  title?: string;
 }) {
   const valueTone =
     accent === "emerald"
@@ -142,7 +155,10 @@ function KpiCard({
           : "text-slate-900";
 
   return (
-    <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 transition-colors hover:bg-white">
+    <div
+      title={title}
+      className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 transition-colors hover:bg-white"
+    >
       <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
         {label}
       </p>
@@ -677,8 +693,13 @@ export function BlockchainIntelligenceWorkspace({
                   accent="emerald"
                 />
                 <KpiCard
-                  label="Listed Units Sum (Raw)"
-                  value={payload?.sumActiveListingAmountRaw ?? "0"}
+                  label="Listed Units Sum"
+                  value={formatUnitsSafe(
+                    payload?.sumActiveListingAmountRaw,
+                    payload?.decimals ?? 18,
+                  )}
+                  sublabel="Token units"
+                  title={`Raw wei: ${payload?.sumActiveListingAmountRaw ?? "0"}`}
                 />
               </div>
               {items.length === 0 ? (
@@ -694,7 +715,7 @@ export function BlockchainIntelligenceWorkspace({
                         <th className="px-4 py-3">Listing ID</th>
                         <th className="px-4 py-3">Seller</th>
                         <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3 text-right">On-Chain Amt</th>
+                        <th className="px-4 py-3 text-right">Amount</th>
                         <th className="px-4 py-3">Last Event</th>
                       </tr>
                     </thead>
@@ -726,8 +747,20 @@ export function BlockchainIntelligenceWorkspace({
                               {l.active ? "Active" : "Inactive"}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-right font-mono tabular-nums">
-                            {l.onChainAmountRaw ?? "—"}
+                          <td
+                            title={
+                              l.onChainAmountRaw != null
+                                ? `Raw wei: ${l.onChainAmountRaw}`
+                                : undefined
+                            }
+                            className="px-4 py-3 text-right font-mono font-semibold text-slate-900 tabular-nums"
+                          >
+                            {l.onChainAmountRaw != null
+                              ? formatUnitsSafe(
+                                  l.onChainAmountRaw,
+                                  l.decimals ?? 18,
+                                )
+                              : "—"}
                           </td>
                           <td className="px-4 py-3 text-slate-500">
                             {l.lastEventType || "—"}
@@ -899,8 +932,15 @@ export function BlockchainIntelligenceWorkspace({
                       <td className="px-4 py-3 font-bold uppercase text-slate-800">
                         {f.status}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums">
-                        {f.deltaRaw ?? "0"}
+                      <td
+                        title={
+                          f.deltaRaw != null
+                            ? `Raw wei: ${f.deltaRaw}`
+                            : undefined
+                        }
+                        className="px-4 py-3 text-right font-mono tabular-nums"
+                      >
+                        {formatUnitsSafe(f.deltaRaw, f.decimals ?? 18)}
                       </td>
                     </tr>
                   ))}

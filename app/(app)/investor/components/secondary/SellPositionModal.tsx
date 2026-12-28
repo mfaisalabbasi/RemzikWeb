@@ -25,6 +25,9 @@ const DEFAULT_STABLECOIN_ADDRESS =
   process.env.NEXT_PUBLIC_STABLECOIN_ADDRESS ||
   "0x5FbDB2315678afecb367f032d93F642f64180aa3";
 
+const TOKEN_DECIMALS = 18;
+const PAYMENT_DECIMALS = 6;
+
 async function getListingRuntimeConfig(): Promise<{
   chainId: number;
   marketplaceAddress: string;
@@ -184,7 +187,6 @@ export default function SellPositionModal({
           const lId =
             activeListingIdRef.current || stateListingId || data.listingId;
 
-          // Close signer and modal immediately so user lands right back on the market
           setSignUrl(null);
           setIsProcessing(false);
           setActiveListingId(null);
@@ -207,7 +209,7 @@ export default function SellPositionModal({
                 txHash,
               });
             } catch (err) {
-              console.warn("⚠️ Secondary listing confirm notice:", err);
+              console.warn("Secondary listing confirm notice:", err);
             }
           }
 
@@ -286,14 +288,18 @@ export default function SellPositionModal({
         throw new Error("Failed to authenticate secure signing session.");
       }
 
-      const unitsToSellBigInt = BigInt(Math.floor(quantity));
+      const unitsWei = ethers.parseUnits(String(quantity), TOKEN_DECIMALS);
+      const pricePerUnit6Dec = ethers.parseUnits(
+        Number(price).toFixed(PAYMENT_DECIMALS),
+        PAYMENT_DECIMALS,
+      );
 
       const erc20Interface = new ethers.Interface([
         "function approve(address spender, uint256 amount) external returns (bool)",
       ]);
       const approvalData = erc20Interface.encodeFunctionData("approve", [
         marketplaceAddress,
-        unitsToSellBigInt,
+        unitsWei,
       ]);
 
       const marketInterface = new ethers.Interface([
@@ -304,8 +310,8 @@ export default function SellPositionModal({
         listingId,
         resolvedTokenAddress,
         stablecoinAddress,
-        unitsToSellBigInt,
-        ethers.parseUnits(price.toString(), 6),
+        unitsWei,
+        pricePerUnit6Dec,
       ]);
 
       const payload = {
@@ -319,7 +325,7 @@ export default function SellPositionModal({
           chainId,
         },
         expectedStablecoinAddress: resolvedTokenAddress,
-        expectedStablecoinAmount: unitsToSellBigInt.toString(),
+        expectedStablecoinAmount: unitsWei.toString(),
         expectedVaultAddress: marketplaceAddress,
       };
 

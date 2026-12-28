@@ -51,6 +51,9 @@ const DEFAULT_STABLECOIN_ADDRESS =
   process.env.NEXT_PUBLIC_STABLECOIN_ADDRESS ||
   "0x5FbDB2315678afecb367f032d93F642f64180aa3";
 
+const TOKEN_DECIMALS = 18;
+const PAYMENT_DECIMALS = 6;
+
 async function getMarketRuntimeConfig(): Promise<{
   apiUrl: string;
   chainId: number;
@@ -436,8 +439,9 @@ export default function SecondaryMarketPage() {
             }
             if (active) showAlert("success", "Listing successfully retracted.");
           } else if (currentTradeId) {
+            let verifiedOk = false;
             try {
-              await fetch(
+              const verifyRes = await fetch(
                 `${apiUrl}/secondary-market/trade/${encodeURIComponent(
                   currentTradeId,
                 )}/submit-tx`,
@@ -448,10 +452,23 @@ export default function SecondaryMarketPage() {
                   credentials: "include",
                 },
               );
-            } catch (err) {
+              verifiedOk = verifyRes.ok;
+              if (!verifyRes.ok) {
+                const errJson = await verifyRes.json().catch(() => ({}));
+                throw new Error(
+                  errJson.message || "On-chain trade verification failed.",
+                );
+              }
+            } catch (err: any) {
               console.warn("Trade verification notice:", err);
+              if (active) {
+                showAlert(
+                  "error",
+                  err?.message || "On-chain trade verification failed.",
+                );
+              }
             }
-            if (active) {
+            if (active && verifiedOk) {
               setSuccessMessage("On-chain atomic trade settled successfully!");
             }
           }
@@ -643,8 +660,15 @@ export default function SecondaryMarketPage() {
         throw new Error("Failed to authenticate secure signing session.");
       }
 
+      const purchaseAmountWei = ethers.parseUnits(
+        String(order.quantity),
+        TOKEN_DECIMALS,
+      );
       const totalPriceWei = ethers
-        .parseUnits((order.quantity * order.price).toString(), 6)
+        .parseUnits(
+          (order.quantity * order.price).toFixed(PAYMENT_DECIMALS),
+          PAYMENT_DECIMALS,
+        )
         .toString();
 
       const erc20Interface = new ethers.Interface([
@@ -660,7 +684,7 @@ export default function SecondaryMarketPage() {
       ]);
       const txData = marketInterface.encodeFunctionData("executeOnChainTrade", [
         listingId,
-        order.quantity,
+        purchaseAmountWei,
       ]);
 
       const payload = {
