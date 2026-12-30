@@ -1,14 +1,15 @@
 import axios from "axios";
 import { resolveRuntimeConfig } from "./runtime-config";
 
-const DEFAULT_LOCAL_API_URL = (
-  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+const FALLBACK_API_URL = (
   process.env.NEXT_PUBLIC_API_URL ||
-  "http://localhost:4000/api"
+  process.env.NEXT_PUBLIC_PROD_API_URL ||
+  process.env.NEXT_PUBLIC_LOCAL_API_URL ||
+  ""
 ).replace(/\/+$/, "");
 
 const api = axios.create({
-  baseURL: DEFAULT_LOCAL_API_URL,
+  baseURL: FALLBACK_API_URL || undefined,
   headers: {
     "Content-Type": "application/json",
   },
@@ -19,11 +20,14 @@ api.interceptors.request.use(
   async (config) => {
     try {
       const { apiUrl } = await resolveRuntimeConfig();
-      if (apiUrl) {
-        config.baseURL = apiUrl.replace(/\/+$/, "");
+      const resolved = (apiUrl || FALLBACK_API_URL).replace(/\/+$/, "");
+      if (resolved) {
+        config.baseURL = resolved;
       }
     } catch {
-      config.baseURL = DEFAULT_LOCAL_API_URL;
+      if (FALLBACK_API_URL) {
+        config.baseURL = FALLBACK_API_URL;
+      }
     }
 
     if (config.data instanceof FormData) {

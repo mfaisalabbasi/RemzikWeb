@@ -3,14 +3,15 @@
 import { useState, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { assetSchema } from "@/app/integrations/validation/asset-schema";
-import { z } from "zod";
+import {
+  assetSchema,
+  type AssetFormInput,
+  type AssetFormOutput,
+} from "@/app/integrations/validation/asset-schema";
 import styles from "./styles/SubmitAssetModal.module.css";
 import Alert from "@/app/integrations/Alert/Alert";
 import { X } from "lucide-react";
 import { submitAsset } from "@/app/integrations/api/asset";
-
-type AssetFormData = z.infer<typeof assetSchema>;
 
 interface Props {
   currency?: string;
@@ -125,7 +126,7 @@ export default function SubmitAssetModal({
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<AssetFormData>({
+  } = useForm<AssetFormInput, unknown, AssetFormOutput>({
     resolver: zodResolver(assetSchema),
   });
 
@@ -159,7 +160,7 @@ export default function SubmitAssetModal({
     });
   };
 
-  const onSubmit = async (data: AssetFormData) => {
+  const onSubmit = async (data: AssetFormOutput) => {
     setError("");
     setSuccess("");
 
