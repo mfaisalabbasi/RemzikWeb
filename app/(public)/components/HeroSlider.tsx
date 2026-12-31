@@ -76,6 +76,7 @@ export default function HeroSlider() {
               src={slide.image}
               alt={slide.title}
               fill
+              sizes="100vw"
               priority={idx === 0}
               className={styles.image}
             />

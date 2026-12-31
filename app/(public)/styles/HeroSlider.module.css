@@ -3,9 +3,8 @@
 .hero {
   position: relative;
   width: 100%;
-  height: 100vh;
-  min-height: 640px;
-  max-height: 900px;
+  min-height: calc(100dvh - 56px);
+  height: calc(100dvh - 56px);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -45,12 +44,14 @@
 }
 
 .image {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
   object-position: center;
-  filter: brightness(0.8) contrast(1.05); /* Lets photos show through brightly */
+  filter: brightness(0.8) contrast(1.05);
 }
 
-/* Balanced Neutral Dark Vignette Overlay (Removed heavy green tint) */
+/* Balanced Neutral Dark Vignette Overlay */
 .overlay {
   position: absolute;
   inset: 0;
@@ -209,22 +210,46 @@
   }
 }
 
-/* Mobile Responsiveness */
+/* Tablet & Mobile Responsiveness */
 @media (max-width: 768px) {
   .hero {
-    height: 85vh;
-    min-height: 540px;
+    min-height: calc(100dvh - 56px);
+    height: calc(100dvh - 56px);
+  }
+
+  .content {
+    gap: 0.95rem;
+    padding: 0 18px;
+  }
+
+  .badge {
+    font-size: 0.65rem;
+    padding: 5px 12px;
+    letter-spacing: 0.06em;
   }
 
   .title {
-    font-size: 2.25rem;
+    font-size: 1.85rem;
+    line-height: 1.16;
   }
 
   .subtitle {
-    font-size: 0.95rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
   }
 
   .dots {
-    bottom: 24px;
+    bottom: 20px;
+  }
+}
+
+/* Very small phones (e.g. 360px-393px) */
+@media (max-width: 400px) {
+  .title {
+    font-size: 1.65rem;
+  }
+
+  .subtitle {
+    font-size: 0.82rem;
   }
 }

@@ -1,12 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import styles from "@/app/(public)/styles/Navbar.module.css";
 import GetStartedCTA from "./GetStarted";
 import Image from "next/image";
 import Logo from "@/public/finalrem.png";
-import { FiShield } from "react-icons/fi";
+import { FiShield, FiMenu, FiX } from "react-icons/fi";
 
 interface NavbarProps {
   onMenuClick?: () => void;
@@ -15,12 +16,20 @@ interface NavbarProps {
 export default function Navbar({ onMenuClick }: NavbarProps) {
   const pathname = usePathname() ?? "";
   const isIntelligenceRoute = pathname.startsWith("/intelligence");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const handleToggleMenu = () => {
+    setMobileMenuOpen((prev) => !prev);
+    onMenuClick?.();
+  };
+
+  const closeMenu = () => setMobileMenuOpen(false);
 
   return (
     <header className={styles.header}>
       <nav className={styles.nav} aria-label="Primary navigation">
         <div className={styles.leftSection}>
-          <Link href="/" className={styles.brand}>
+          <Link href="/" className={styles.brand} onClick={closeMenu}>
             <Image
               src={Logo}
               alt="Remzik Protocol"
@@ -33,14 +42,11 @@ export default function Navbar({ onMenuClick }: NavbarProps) {
           </Link>
         </div>
 
-        {/* Center Links */}
+        {/* Center Links (Desktop) */}
         <div className={styles.centerLinks}>
           <Link href="/#marketplace" className={styles.navLink}>
             Marketplace
           </Link>
-          {/* <Link href="/#vaults" className={styles.navLink}>
-            Real-World Assets
-          </Link> */}
           <Link href="/#compliance" className={styles.navLink}>
             Security &amp; Trust
           </Link>
@@ -60,9 +66,57 @@ export default function Navbar({ onMenuClick }: NavbarProps) {
             <FiShield size={12} color="#34d399" />
             <span>256-Bit SSL</span>
           </div>
-          <GetStartedCTA />
+
+          {/* Desktop CTA */}
+          <div className={styles.desktopCta}>
+            <GetStartedCTA />
+          </div>
+
+          {/* Mobile Hamburger Button */}
+          <button
+            type="button"
+            onClick={handleToggleMenu}
+            className={styles.menuBtn}
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileMenuOpen}
+          >
+            {mobileMenuOpen ? <FiX size={20} /> : <FiMenu size={20} />}
+          </button>
         </div>
       </nav>
+
+      {/* Mobile Dropdown Menu */}
+      {mobileMenuOpen && (
+        <div className={styles.mobileMenu}>
+          <Link
+            href="/#marketplace"
+            className={styles.mobileNavLink}
+            onClick={closeMenu}
+          >
+            Marketplace
+          </Link>
+          <Link
+            href="/#compliance"
+            className={styles.mobileNavLink}
+            onClick={closeMenu}
+          >
+            Security &amp; Trust
+          </Link>
+          <Link
+            href="/intelligence"
+            className={`${styles.mobileNavLink} ${
+              isIntelligenceRoute ? styles.navLinkActive : ""
+            }`}
+            onClick={closeMenu}
+          >
+            Intelligence
+          </Link>
+
+          <div className={styles.mobileCtaWrapper} onClick={closeMenu}>
+            <GetStartedCTA />
+          </div>
+        </div>
+      )}
     </header>
   );
 }
