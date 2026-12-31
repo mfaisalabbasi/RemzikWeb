@@ -46,9 +46,19 @@ const LOCAL_DEFAULTS = {
 };
 
 const PROD_DEFAULTS = {
-  apiUrl: process.env.NEXT_PUBLIC_PROD_API_URL || "https://api.remzic.com/api",
-  rpcUrl: process.env.NEXT_PUBLIC_PROD_RPC_URL || "",
-  chainId: Number(process.env.NEXT_PUBLIC_PROD_CHAIN_ID || 84532),
+  apiUrl:
+    process.env.NEXT_PUBLIC_PROD_API_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "https://remzikbackend-production.up.railway.app/api",
+  rpcUrl:
+    process.env.NEXT_PUBLIC_PROD_RPC_URL ||
+    process.env.NEXT_PUBLIC_RPC_URL ||
+    "",
+  chainId: Number(
+    process.env.NEXT_PUBLIC_PROD_CHAIN_ID ||
+      process.env.NEXT_PUBLIC_TARGET_CHAIN_ID ||
+      80002,
+  ),
   contracts: {
     marketplace: process.env.NEXT_PUBLIC_PROD_MARKETPLACE_ADDRESS || "",
     stablecoin: process.env.NEXT_PUBLIC_PROD_STABLECOIN_ADDRESS || "",
@@ -67,7 +77,36 @@ function buildLocalConfig(): RuntimeEnvConfig {
   };
 }
 
-async function isUrlReachable(url: string, timeoutMs = 1500): Promise<boolean> {
+function buildProductionConfig(useProdChain: boolean): RuntimeEnvConfig {
+  return {
+    mode: "production",
+    apiUrl: PROD_DEFAULTS.apiUrl,
+    rpcUrl: useProdChain
+      ? PROD_DEFAULTS.rpcUrl
+      : PROD_DEFAULTS.rpcUrl || LOCAL_DEFAULTS.rpcUrl,
+    chainId: PROD_DEFAULTS.chainId,
+    contracts: {
+      marketplace:
+        (useProdChain && PROD_DEFAULTS.contracts.marketplace) ||
+        PROD_DEFAULTS.contracts.marketplace ||
+        LOCAL_DEFAULTS.contracts.marketplace,
+      stablecoin:
+        (useProdChain && PROD_DEFAULTS.contracts.stablecoin) ||
+        PROD_DEFAULTS.contracts.stablecoin ||
+        LOCAL_DEFAULTS.contracts.stablecoin,
+      governance:
+        (useProdChain && PROD_DEFAULTS.contracts.governance) ||
+        PROD_DEFAULTS.contracts.governance ||
+        LOCAL_DEFAULTS.contracts.governance,
+      yieldNotary:
+        (useProdChain && PROD_DEFAULTS.contracts.yieldNotary) ||
+        PROD_DEFAULTS.contracts.yieldNotary ||
+        LOCAL_DEFAULTS.contracts.yieldNotary,
+    },
+  };
+}
+
+async function isUrlReachable(url: string, timeoutMs = 3000): Promise<boolean> {
   if (!url) return false;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -77,7 +116,7 @@ async function isUrlReachable(url: string, timeoutMs = 1500): Promise<boolean> {
       cache: "no-store",
       signal: controller.signal,
     });
-    return res.ok;
+    return res.status < 500;
   } catch {
     return false;
   } finally {
@@ -87,7 +126,7 @@ async function isUrlReachable(url: string, timeoutMs = 1500): Promise<boolean> {
 
 async function isRpcReachable(
   rpcUrl: string,
-  timeoutMs = 1500,
+  timeoutMs = 3000,
 ): Promise<boolean> {
   if (!rpcUrl || rpcUrl.includes("<YOUR_KEY>")) return false;
   const controller = new AbortController();
@@ -121,48 +160,41 @@ export async function resolveRuntimeConfig(
 ): Promise<RuntimeEnvConfig> {
   if (cachedConfig && !forceRefresh) return cachedConfig;
 
+  const isBrowser = typeof window !== "undefined";
+  const isLocalHost =
+    isBrowser &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1");
+
   const preferredMode =
     process.env.NEXT_PUBLIC_RUNTIME_MODE?.trim().toLowerCase();
-  if (preferredMode === "local") {
+
+  if (
+    preferredMode === "local" ||
+    (isLocalHost && preferredMode !== "production")
+  ) {
     cachedConfig = buildLocalConfig();
     return cachedConfig;
   }
 
-  const prodRpcOk = await isRpcReachable(PROD_DEFAULTS.rpcUrl);
-  const useProdChain = prodRpcOk && Boolean(PROD_DEFAULTS.rpcUrl);
-
-  if (!useProdChain && preferredMode !== "production") {
-    cachedConfig = buildLocalConfig();
+  // On deployed non-localhost domains, never fall back to localhost:4000
+  if (preferredMode === "production" || (isBrowser && !isLocalHost)) {
+    const prodRpcOk = await isRpcReachable(PROD_DEFAULTS.rpcUrl, 3000);
+    const useProdChain = prodRpcOk && Boolean(PROD_DEFAULTS.rpcUrl);
+    cachedConfig = buildProductionConfig(useProdChain);
     return cachedConfig;
   }
 
-  const prodApiOk = await isUrlReachable(PROD_DEFAULTS.apiUrl);
+  // SSR / fallback probe path
+  const prodRpcOk = await isRpcReachable(PROD_DEFAULTS.rpcUrl, 3000);
+  const prodApiOk = await isUrlReachable(PROD_DEFAULTS.apiUrl, 3000);
   const mode: "production" | "local" =
-    preferredMode === "production" || (useProdChain && prodApiOk)
-      ? "production"
-      : "local";
+    prodRpcOk && prodApiOk ? "production" : "local";
 
-  cachedConfig = {
-    mode,
-    apiUrl:
-      mode === "production" ? PROD_DEFAULTS.apiUrl : LOCAL_DEFAULTS.apiUrl,
-    rpcUrl: useProdChain ? PROD_DEFAULTS.rpcUrl : LOCAL_DEFAULTS.rpcUrl,
-    chainId: useProdChain ? PROD_DEFAULTS.chainId : LOCAL_DEFAULTS.chainId,
-    contracts: {
-      marketplace:
-        (useProdChain && PROD_DEFAULTS.contracts.marketplace) ||
-        LOCAL_DEFAULTS.contracts.marketplace,
-      stablecoin:
-        (useProdChain && PROD_DEFAULTS.contracts.stablecoin) ||
-        LOCAL_DEFAULTS.contracts.stablecoin,
-      governance:
-        (useProdChain && PROD_DEFAULTS.contracts.governance) ||
-        LOCAL_DEFAULTS.contracts.governance,
-      yieldNotary:
-        (useProdChain && PROD_DEFAULTS.contracts.yieldNotary) ||
-        LOCAL_DEFAULTS.contracts.yieldNotary,
-    },
-  };
+  cachedConfig =
+    mode === "production"
+      ? buildProductionConfig(prodRpcOk && Boolean(PROD_DEFAULTS.rpcUrl))
+      : buildLocalConfig();
 
   return cachedConfig;
 }
