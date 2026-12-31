@@ -1,10 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { FileText, ArrowLeft, ShieldCheck } from "lucide-react";
 
-export const metadata = {
-  title: "Terms of Service | Remzic",
+export const metadata: Metadata = {
+  title: "Terms of Service",
   description:
     "Terms governing access to and use of the Remzic real-world asset investment and tokenization infrastructure.",
+  alternates: {
+    canonical: "/terms",
+  },
 };
 
 export default function TermsOfServicePage() {

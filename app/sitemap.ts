@@ -1,11 +1,15 @@
 import type { MetadataRoute } from "next";
 
+const CANONICAL_ORIGIN = "https://www.remzic.com";
+
 export default function sitemap(): MetadataRoute.Sitemap {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://remzic.com";
   const now = new Date();
 
   const publicRoutes = [
     "",
+    "/compliance",
+    "/privacy",
+    "/terms",
     "/intelligence",
     "/intelligence/about",
     "/intelligence/insights",
@@ -16,7 +20,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   ];
 
   return publicRoutes.map((route) => ({
-    url: `${siteUrl}${route}`,
+    url: `${CANONICAL_ORIGIN}${route}`,
     lastModified: now,
     changeFrequency: route === "" ? "weekly" : "daily",
     priority: route === "" ? 1 : 0.7,

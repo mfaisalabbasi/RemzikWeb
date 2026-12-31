@@ -1,4 +1,14 @@
+import type { Metadata } from "next";
 import styles from "@/app/(public)/styles/Intelligence.module.css";
+
+export const metadata: Metadata = {
+  title: "Educational Videos & Sandbox Walkthrough",
+  description:
+    "Structured video explanations and isolated sandbox product demonstrations of institutional real estate and RWA workflows.",
+  alternates: {
+    canonical: "/intelligence/videos",
+  },
+};
 
 const DEMO_STEPS = [
   "1. Asset onboarding",

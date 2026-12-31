@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import styles from "@/app/(public)/styles/Navbar.module.css";
@@ -17,6 +17,11 @@ export default function Navbar({ onMenuClick }: NavbarProps) {
   const pathname = usePathname() ?? "";
   const isIntelligenceRoute = pathname.startsWith("/intelligence");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Close the mobile menu automatically whenever the route changes
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
 
   const handleToggleMenu = () => {
     setMobileMenuOpen((prev) => !prev);
@@ -112,7 +117,7 @@ export default function Navbar({ onMenuClick }: NavbarProps) {
             Intelligence
           </Link>
 
-          <div className={styles.mobileCtaWrapper} onClick={closeMenu}>
+          <div className={styles.mobileCtaWrapper}>
             <GetStartedCTA />
           </div>
         </div>

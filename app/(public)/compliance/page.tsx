@@ -1,10 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Scale, ArrowLeft, ShieldCheck } from "lucide-react";
 
-export const metadata = {
-  title: "Regulatory Compliance & Shariah Governance | Remzic",
+export const metadata: Metadata = {
+  title: "Regulatory Compliance & Shariah Governance",
   description:
-    "Institutional governance, jurisdictional eligibility, and Shariah alignment framework for Remzic.",
+    "Institutional governance, jurisdictional eligibility, and product-level Shariah alignment framework for Remzic.",
+  alternates: {
+    canonical: "/compliance",
+  },
 };
 
 export default function RegulatoryCompliancePage() {
